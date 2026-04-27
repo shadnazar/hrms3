@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { toast } from "sonner";
@@ -7,33 +7,74 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import DailyTaskSheet from "@/components/DailyTaskSheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { LogOut, Loader2, Video, Film, Palette, Upload, Link, Check } from "lucide-react";
+import {
+  LogOut, Loader2, Video, Film, Palette, Link as LinkIcon, Check,
+  Sparkles, Upload, CheckCircle2, Clock3, CalendarDays, Camera, FileCheck2,
+  ListChecks, Flame, ArrowRight, Inbox, Target as TargetIcon,
+} from "lucide-react";
 import RoleGuidelines from "../components/RoleGuidelines";
 import AttendanceCheckIn from "../components/AttendanceCheckIn";
 import NotificationBell from "../components/NotificationBell";
 
 const API = "/api";
-const PRIORITY_COLORS = { P1: "bg-red-100 text-red-800", P2: "bg-yellow-100 text-yellow-800", P3: "bg-green-100 text-green-800" };
+
+const PRIORITY_META = {
+  P1: { cls: "bg-rose-50 text-rose-700 border-rose-200", label: "P1" },
+  P2: { cls: "bg-amber-50 text-amber-700 border-amber-200", label: "P2" },
+  P3: { cls: "bg-emerald-50 text-emerald-700 border-emerald-200", label: "P3" },
+};
+
+const STATUS_STYLE = (s) => {
+  if (s === "completed" || s === "approved" || s === "posted") return "bg-emerald-100 text-emerald-800 border-emerald-200";
+  if (s === "submitted") return "bg-blue-100 text-blue-800 border-blue-200";
+  if (s === "revision") return "bg-orange-100 text-orange-800 border-orange-200";
+  if (s === "in_progress") return "bg-violet-100 text-violet-800 border-violet-200";
+  return "bg-amber-100 text-amber-800 border-amber-200";
+};
+
+function StepPill({ label, status, icon: Icon, link, onClick, active }) {
+  const done = status === "uploaded" || status === "posted";
+  const cls = done
+    ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+    : status === "assigned"
+      ? "bg-amber-50 border-amber-300 text-amber-800"
+      : "bg-stone-50 border-stone-200 text-stone-600";
+  return (
+    <div className={`rounded-xl p-2.5 text-center border ${cls} transition-all ${onClick && !done ? "cursor-pointer hover:scale-[1.02]" : ""}`} onClick={onClick && !done ? onClick : undefined}>
+      <div className="flex items-center justify-center gap-1 mb-1">
+        <Icon className="w-3.5 h-3.5" />
+        {done && <CheckCircle2 className="w-3 h-3" />}
+      </div>
+      <p className="text-[10px] font-medium uppercase tracking-wider">{label}</p>
+      <p className="text-[9px] opacity-80 capitalize">{status || "pending"}</p>
+      {link && <a href={link} target="_blank" rel="noreferrer" className="text-[9px] underline block mt-0.5">View</a>}
+    </div>
+  );
+}
 
 export default function ContentDeveloperDashboard() {
   const navigate = useNavigate();
   const user = JSON.parse(localStorage.getItem("user") || "{}");
   const [tasks, setTasks] = useState([]);
   const [generalTasks, setGeneralTasks] = useState([]);
+  const [shootPlans, setShootPlans] = useState([]);
+  const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
+
   const [showUpload, setShowUpload] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
   const [uploadType, setUploadType] = useState("video");
   const [uploadLink, setUploadLink] = useState("");
-  const [shootPlans, setShootPlans] = useState([]);
+
   const [showShoot, setShowShoot] = useState(false);
-  const [shootForm, setShootForm] = useState({title:"",shoot_date:new Date().toISOString().slice(0,10),location:"",deadline:"",notes:""});
-  const [assignments, setAssignments] = useState([]);
+  const [shootForm, setShootForm] = useState({ title: "", shoot_date: new Date().toISOString().slice(0, 10), location: "", deadline: "", notes: "" });
+
   const [updatingAsn, setUpdatingAsn] = useState(null);
-  const [updateForm, setUpdateForm] = useState({status:"in_progress",completion_link:"",completion_notes:""});
+  const [updateForm, setUpdateForm] = useState({ status: "in_progress", completion_link: "", completion_notes: "" });
 
   const fetchData = useCallback(async () => {
     try {
@@ -41,193 +82,394 @@ export default function ContentDeveloperDashboard() {
         axios.get(`${API}/content/my-tasks`).catch(() => ({ data: { tasks: [] } })),
         axios.get(`${API}/tasks`).catch(() => ({ data: { tasks: [] } })),
         axios.get(`${API}/shoot-plans`).catch(() => ({ data: { plans: [] } })),
-        axios.get(`${API}/content-assignments`).catch(() => ({ data: { assignments: [] } }))
+        axios.get(`${API}/content-assignments`).catch(() => ({ data: { assignments: [] } })),
       ]);
       setTasks(ct.data.tasks || []);
       setGeneralTasks(gt.data.tasks || []);
       setShootPlans(sp.data.plans || []);
       setAssignments(asn.data.assignments || []);
-    } catch {}
+    } catch { /* ignore */ }
     setLoading(false);
   }, []);
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  const pending = useMemo(() => tasks.filter(t => t.status !== 'completed'), [tasks]);
+  const completed = useMemo(() => tasks.filter(t => t.status === 'completed'), [tasks]);
+
+  const activeAsn = useMemo(() => assignments.filter(a => a.status !== 'completed' && a.status !== 'approved'), [assignments]);
+  const urgentAsn = useMemo(() => activeAsn.filter(a => a.priority === 'high' || a.priority === 'urgent' || a.status === 'revision'), [activeAsn]);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const todaysShoots = shootPlans.filter(p => p.shoot_date === today && p.status !== 'completed' && p.status !== 'cancelled');
+  const overdueShoots = shootPlans.filter(p => p.deadline && p.deadline < today && p.status !== 'completed' && p.status !== 'cancelled');
+
   const handleUpload = async () => {
-    if (!selectedTask || !uploadLink) return toast.error("Enter link");
+    if (!selectedTask || !uploadLink) return toast.error("Enter a link");
     const updates = {};
     if (uploadType === "video") { updates.video_link = uploadLink; updates.video_status = "uploaded"; }
     else if (uploadType === "edit") { updates.edited_link = uploadLink; updates.edit_status = "uploaded"; }
     else if (uploadType === "design") { updates.design_link = uploadLink; updates.design_status = "uploaded"; }
     else if (uploadType === "post") { updates.post_link = uploadLink; updates.post_status = "posted"; updates.status = "completed"; }
-    try { await axios.put(`${API}/content/scripts/${selectedTask.id}`, updates); toast.success("Updated!"); setShowUpload(false); setUploadLink(""); fetchData(); } catch { toast.error("Failed"); }
+    try {
+      await axios.put(`${API}/content/scripts/${selectedTask.id}`, updates);
+      toast.success("Updated!");
+      setShowUpload(false); setUploadLink(""); fetchData();
+    } catch { toast.error("Failed"); }
+  };
+
+  const submitAsn = async () => {
+    try {
+      await axios.put(`${API}/content-assignments/${updatingAsn.id}`, updateForm);
+      toast.success("Updated — SMM notified");
+      setUpdatingAsn(null); fetchData();
+    } catch (e) { toast.error(e.response?.data?.detail || "Failed"); }
+  };
+
+  const submitShoot = async () => {
+    if (!shootForm.title) return toast.error("Title required");
+    try {
+      await axios.post(`${API}/shoot-plans`, shootForm);
+      toast.success("Shoot plan added");
+      setShowShoot(false);
+      setShootForm({ title: "", shoot_date: new Date().toISOString().slice(0, 10), location: "", deadline: "", notes: "" });
+      fetchData();
+    } catch { toast.error("Failed"); }
   };
 
   const logout = () => { localStorage.clear(); navigate("/login"); };
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-[#F9F8F6]"><Loader2 className="w-8 h-8 animate-spin text-[#3B5249]" /></div>;
 
-  const pending = tasks.filter(t => t.status !== 'completed');
-  const completed = tasks.filter(t => t.status === 'completed');
-
   return (
     <div className="min-h-screen bg-[#F9F8F6]" data-testid="content-developer-dashboard">
-      <div className="sticky top-0 z-40 backdrop-blur-xl bg-[#F9F8F6]/80 border-b border-[#E5E3DB]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-          <div><h1 className="font-heading text-xl font-medium text-[#2C3531]">Celesta <span className="text-[#3B5249] font-semibold">Glow</span></h1><p className="text-xs text-[#59615D] uppercase tracking-[0.15em]">Content Developer - {user.name}</p></div>
-          <div className="flex items-center gap-2"><NotificationBell /><AttendanceCheckIn /><Button variant="outline" onClick={logout} className="rounded-full border-[#E5E3DB] text-sm"><LogOut className="w-4 h-4 mr-1" />Logout</Button></div>
+      {/* Header */}
+      <div className="sticky top-0 z-40 backdrop-blur-xl bg-[#F9F8F6]/85 border-b border-[#E5E3DB]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+          <div>
+            <h1 className="font-heading text-xl font-medium text-[#2C3531]">Celesta <span className="text-[#3B5249] font-semibold">Glow</span></h1>
+            <p className="text-xs text-[#59615D] uppercase tracking-[0.15em]">Content Developer · {user.name}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <AttendanceCheckIn />
+            <Button variant="outline" onClick={logout} className="rounded-full border-[#E5E3DB] text-sm"><LogOut className="w-4 h-4 mr-1" />Logout</Button>
+          </div>
         </div>
       </div>
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4">
-        <RoleGuidelines role="content_developer" />
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-          <div className="bg-white rounded-xl border border-[#E5E3DB] p-4 text-center"><Video className="w-5 h-5 mx-auto mb-1 text-[#D4A373]" /><p className="font-heading text-xl font-bold">{pending.length}</p><p className="text-[10px] text-[#59615D] uppercase">Pending Tasks</p></div>
-          <div className="bg-white rounded-xl border border-[#E5E3DB] p-4 text-center"><Check className="w-5 h-5 mx-auto mb-1 text-[#6B8E6B]" /><p className="font-heading text-xl font-bold">{completed.length}</p><p className="text-[10px] text-[#59615D] uppercase">Completed</p></div>
-          <div className="bg-white rounded-xl border border-[#E5E3DB] p-4 text-center"><Film className="w-5 h-5 mx-auto mb-1 text-[#3B5249]" /><p className="font-heading text-xl font-bold">{tasks.filter(t => t.video_status === 'uploaded').length}</p><p className="text-[10px] text-[#59615D] uppercase">Videos Shot</p></div>
-          <div className="bg-white rounded-xl border border-[#E5E3DB] p-4 text-center"><Palette className="w-5 h-5 mx-auto mb-1 text-[#A66E4E]" /><p className="font-heading text-xl font-bold">{tasks.filter(t => t.design_status === 'uploaded').length}</p><p className="text-[10px] text-[#59615D] uppercase">Designs Done</p></div>
+
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5">
+        {/* Hero */}
+        <div className="mb-5 rounded-3xl overflow-hidden border border-[#E5E3DB] bg-gradient-to-br from-[#A66E4E] via-[#B08968] to-[#8A5A3B] text-white px-6 py-5 flex items-center gap-4 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center flex-shrink-0">
+            <Camera className="w-6 h-6" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="font-heading text-lg leading-tight">Shoot · Edit · Design · Publish</p>
+            <p className="text-xs text-white/85">{activeAsn.length} active assignment(s){urgentAsn.length > 0 && <> · <span className="font-semibold">{urgentAsn.length} need urgent attention</span></>}{todaysShoots.length > 0 && <> · 📅 {todaysShoots.length} shoot(s) today</>}</p>
+          </div>
+          {urgentAsn.length > 0 && (
+            <Badge className="bg-rose-500/90 border-rose-300 text-white text-[10px] animate-pulse"><Flame className="w-3 h-3 mr-1" />{urgentAsn.length} URGENT</Badge>
+          )}
         </div>
 
-        <Tabs defaultValue="pending" className="space-y-4">
-          <TabsList className="bg-white border border-[#E5E3DB] rounded-full p-1 h-auto flex-wrap">
-            <TabsTrigger value="pending" className="rounded-full text-xs data-[state=active]:bg-[#3B5249] data-[state=active]:text-white">Active ({pending.length})</TabsTrigger>
-            <TabsTrigger value="completed" className="rounded-full text-xs data-[state=active]:bg-[#3B5249] data-[state=active]:text-white">Completed ({completed.length})</TabsTrigger>
-            <TabsTrigger value="general" className="rounded-full text-xs data-[state=active]:bg-[#3B5249] data-[state=active]:text-white">General Tasks</TabsTrigger>
-            <TabsTrigger value="shoots" className="rounded-full text-xs data-[state=active]:bg-[#3B5249] data-[state=active]:text-white" data-testid="cd-tab-shoots">Shoot Plans ({shootPlans.length})</TabsTrigger>
-            <TabsTrigger value="assignments" className="rounded-full text-xs data-[state=active]:bg-[#3B5249] data-[state=active]:text-white" data-testid="cd-tab-assignments">From SMM ({assignments.filter(a=>a.status!=='completed'&&a.status!=='approved').length})</TabsTrigger>
-            <TabsTrigger value="mysheet" className="rounded-full text-xs data-[state=active]:bg-[#3B5249] data-[state=active]:text-white" data-testid="cd-tab-mysheet">📋 My Sheet</TabsTrigger>
+        <RoleGuidelines role="content_developer" />
+
+        {/* Quick stats */}
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-5">
+          {[
+            { l: "Pending", v: pending.length, i: Clock3, c: "#D4A373" },
+            { l: "Completed", v: completed.length, i: CheckCircle2, c: "#6B8E6B" },
+            { l: "Videos Shot", v: tasks.filter(t => t.video_status === 'uploaded').length, i: Video, c: "#3B5249" },
+            { l: "Edits Done", v: tasks.filter(t => t.edit_status === 'uploaded').length, i: Film, c: "#7D6E83" },
+            { l: "Designs", v: tasks.filter(t => t.design_status === 'uploaded').length, i: Palette, c: "#A66E4E" },
+            { l: "Assignments", v: activeAsn.length, i: Inbox, c: "#B08968" },
+          ].map((s, i) => (
+            <div key={i} className="bg-white rounded-2xl border border-[#E5E3DB] p-3 hover:shadow-md transition">
+              <div className="w-8 h-8 rounded-xl flex items-center justify-center mb-2" style={{ backgroundColor: `${s.c}18` }}>
+                <s.i className="w-4 h-4" style={{ color: s.c }} />
+              </div>
+              <p className="font-heading text-xl font-semibold text-[#2C3531]">{s.v}</p>
+              <p className="text-[10px] text-[#59615D] uppercase tracking-wider">{s.l}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Overdue banner */}
+        {overdueShoots.length > 0 && (
+          <div className="mb-4 px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 flex items-center gap-2">
+            <Flame className="w-4 h-4 text-rose-600" />
+            <p className="text-xs text-rose-800"><span className="font-semibold">{overdueShoots.length} overdue shoot{overdueShoots.length > 1 ? 's' : ''}</span> — check the Shoot Plans tab.</p>
+          </div>
+        )}
+
+        <Tabs defaultValue="assignments" className="space-y-4">
+          <TabsList className="bg-white border border-[#E5E3DB] rounded-full p-1 h-auto flex-wrap gap-0.5">
+            {[
+              { v: "assignments", l: `Inbox (${activeAsn.length})`, i: Inbox, "data-testid": "cd-tab-assignments" },
+              { v: "scripts", l: `Scripts (${pending.length})`, i: Film, "data-testid": "cd-tab-scripts" },
+              { v: "completed", l: `Completed (${completed.length})`, i: CheckCircle2, "data-testid": "cd-tab-completed" },
+              { v: "shoots", l: `Shoots (${shootPlans.length})`, i: Camera, "data-testid": "cd-tab-shoots" },
+              { v: "general", l: "Team Tasks", i: ListChecks, "data-testid": "cd-tab-general" },
+              { v: "mysheet", l: "My Sheet", i: TargetIcon, "data-testid": "cd-tab-mysheet" },
+            ].map(t => (
+              <TabsTrigger key={t.v} value={t.v} data-testid={t["data-testid"]} className="rounded-full text-[11px] data-[state=active]:bg-[#3B5249] data-[state=active]:text-white px-3 py-1.5 flex items-center gap-1.5">
+                <t.i className="w-3.5 h-3.5" /> {t.l}
+              </TabsTrigger>
+            ))}
           </TabsList>
 
-          {/* ACTIVE TASKS */}
-          <TabsContent value="pending">
-            {pending.length === 0 ? <p className="text-center py-8 text-[#59615D] text-sm">No active tasks</p> :
-            <div className="space-y-3">{pending.map(t => (
-              <div key={t.id} className="bg-white rounded-xl border border-[#E5E3DB] p-4">
-                <div className="flex justify-between items-start mb-3">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1"><p className="font-heading font-medium">{t.title}</p><Badge className={`text-[8px] ${PRIORITY_COLORS[t.priority]}`}>{t.priority}</Badge></div>
-                    {t.pillar_title && <p className="text-[10px] text-[#A66E4E]">Pillar: {t.pillar_title}</p>}
-                    {t.script_text && <p className="text-xs text-[#59615D] mt-1">{t.script_text}</p>}
-                  </div>
-                </div>
-                {/* Status tracker */}
-                <div className="grid grid-cols-4 gap-2 mb-3">
-                  {[{l:"Videography",s:t.video_status,icon:Video,type:"video",link:t.video_link},
-                    {l:"Editing",s:t.edit_status,icon:Film,type:"edit",link:t.edited_link},
-                    {l:"Design",s:t.design_status,icon:Palette,type:"design",link:t.design_link},
-                    {l:"Posted",s:t.post_status,icon:Check,type:"post",link:t.post_link}].map((step,i) => (
-                    <div key={i} className={`rounded-lg p-2 text-center border ${step.s==='uploaded'||step.s==='posted'?'border-green-200 bg-green-50':step.s==='assigned'?'border-yellow-200 bg-yellow-50':'border-[#E5E3DB] bg-[#F9F8F6]'}`}>
-                      <step.icon className={`w-4 h-4 mx-auto mb-1 ${step.s==='uploaded'||step.s==='posted'?'text-green-600':step.s==='assigned'?'text-yellow-600':'text-[#59615D]'}`} />
-                      <p className="text-[9px] font-medium">{step.l}</p>
-                      <Badge className={`text-[7px] mt-0.5 ${step.s==='uploaded'||step.s==='posted'?'bg-green-100 text-green-800':step.s==='assigned'?'bg-yellow-100 text-yellow-800':'bg-gray-100 text-gray-600'}`}>{step.s || 'pending'}</Badge>
-                      {step.link && <a href={step.link} target="_blank" rel="noreferrer" className="text-[8px] text-[#3B5249] underline block mt-0.5">View</a>}
-                    </div>
-                  ))}
-                </div>
-                {/* Action buttons */}
-                <div className="flex flex-wrap gap-2">
-                  {t.video_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#3B5249] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("video"); setUploadLink(""); setShowUpload(true); }}><Video className="w-3 h-3 mr-1" />Upload Raw Video</Button>}
-                  {t.video_status === 'uploaded' && t.edit_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#3B5249] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("edit"); setUploadLink(""); setShowUpload(true); }}><Film className="w-3 h-3 mr-1" />Upload Edited Video</Button>}
-                  {t.design_status !== 'uploaded' && <Button size="sm" variant="outline" className="rounded-full text-[10px] h-7" onClick={() => { setSelectedTask(t); setUploadType("design"); setUploadLink(""); setShowUpload(true); }}><Palette className="w-3 h-3 mr-1" />Upload Design</Button>}
-                  {(t.edit_status === 'uploaded' || t.design_status === 'uploaded') && t.post_status !== 'posted' && <Button size="sm" className="rounded-full text-[10px] bg-[#6B8E6B] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("post"); setUploadLink(""); setShowUpload(true); }}><Check className="w-3 h-3 mr-1" />Mark Posted</Button>}
-                </div>
+          {/* ASSIGNMENTS INBOX */}
+          <TabsContent value="assignments">
+            <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
+              <div className="mb-3">
+                <h3 className="font-heading text-lg font-medium text-[#2C3531]">Inbox from Social Media Manager</h3>
+                <p className="text-[11px] text-[#59615D]">New briefs, scripts and references land here. Update status as you go — SMM is auto-notified.</p>
               </div>
-            ))}</div>}
+              {activeAsn.length === 0 ? (
+                <div className="text-center py-10 text-[#59615D]">
+                  <Inbox className="w-10 h-10 mx-auto text-[#D4A373] mb-2" />
+                  <p className="text-sm">All caught up! No pending assignments.</p>
+                </div>
+              ) : (
+                <div className="space-y-2">{activeAsn.map(a => (
+                  <div key={a.id} className="border border-[#E5E3DB] rounded-xl p-3 hover:bg-[#FAF8F3] transition" data-testid={`my-asn-${a.id}`}>
+                    <div className="flex justify-between items-start gap-2 flex-wrap">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-medium text-sm text-[#2C3531]">{a.title}</p>
+                          <Badge variant="outline" className="text-[9px] capitalize">{a.content_type}</Badge>
+                          <Badge variant="outline" className="text-[9px] capitalize">{a.platform}</Badge>
+                          <Badge className={`text-[9px] border ${STATUS_STYLE(a.status)}`}>{a.status.replace('_', ' ')}</Badge>
+                          {a.priority === 'high' && <Badge className="text-[9px] bg-rose-100 text-rose-800 border-rose-200"><Flame className="w-2.5 h-2.5 mr-0.5" />HIGH</Badge>}
+                          {a.priority === 'urgent' && <Badge className="text-[9px] bg-rose-200 text-rose-900 border-rose-300"><Flame className="w-2.5 h-2.5 mr-0.5" />URGENT</Badge>}
+                        </div>
+                        <p className="text-[10px] text-[#59615D] mt-0.5">From: <span className="text-[#A66E4E] font-medium">{a.assigned_by_name || 'SMM'}</span>{a.deadline && <> · <Clock3 className="w-2.5 h-2.5 inline" /> {a.deadline}</>}{a.revision_count > 0 && ` · Revision ${a.revision_count}`}</p>
+                        {a.description && <p className="text-[10px] text-[#59615D] mt-1 line-clamp-2">{a.description}</p>}
+                        {a.script && <details className="mt-1"><summary className="text-[10px] text-[#3B5249] cursor-pointer underline">View Script</summary><pre className="text-[10px] mt-1 bg-[#F9F8F6] p-2 rounded whitespace-pre-wrap border border-[#E5E3DB]">{a.script}</pre></details>}
+                        {a.reference_links && <p className="text-[10px] text-blue-700 mt-1 break-all"><LinkIcon className="w-2.5 h-2.5 inline" /> {a.reference_links}</p>}
+                        {a.feedback && <p className="text-[10px] text-orange-700 mt-1 bg-orange-50 p-1.5 rounded border border-orange-200">⚠ Feedback: "{a.feedback}"</p>}
+                        {a.completion_link && <p className="text-[10px] text-emerald-700 mt-0.5"><Check className="w-2.5 h-2.5 inline" /> Submitted: <a href={a.completion_link} target="_blank" rel="noreferrer" className="underline">{a.completion_link.slice(0, 40)}…</a></p>}
+                      </div>
+                      <Button size="sm" className="rounded-full text-[10px] h-8 bg-[#3B5249] hover:bg-[#2F4338] text-white" onClick={() => { setUpdatingAsn(a); setUpdateForm({ status: a.status === 'assigned' ? 'in_progress' : a.status, completion_link: a.completion_link || "", completion_notes: a.completion_notes || "" }); }} data-testid={`update-asn-${a.id}`}>
+                        <Upload className="w-3 h-3 mr-1" />Submit / Update
+                      </Button>
+                    </div>
+                  </div>
+                ))}</div>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* SCRIPTS (from old pipeline) */}
+          <TabsContent value="scripts">
+            <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
+              <h3 className="font-heading text-lg font-medium text-[#2C3531] mb-3">Active Scripts — 4-Step Production Tracker</h3>
+              {pending.length === 0 ? (
+                <div className="text-center py-10 text-[#59615D]">
+                  <Film className="w-10 h-10 mx-auto text-[#D4A373] mb-2" />
+                  <p className="text-sm">No active scripts.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">{pending.map(t => {
+                  const pr = PRIORITY_META[t.priority] || PRIORITY_META.P2;
+                  return (
+                    <div key={t.id} className="bg-white rounded-2xl border border-[#E5E3DB] p-4 hover:shadow-sm transition">
+                      <div className="flex justify-between items-start mb-3 gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-heading font-medium text-[#2C3531]">{t.title}</p>
+                            <Badge className={`text-[9px] border ${pr.cls}`}>{pr.label}</Badge>
+                          </div>
+                          {t.pillar_title && <p className="text-[10px] text-[#A66E4E]">{t.pillar_title}</p>}
+                          {t.script_text && <p className="text-xs text-[#59615D] mt-1 line-clamp-2">{t.script_text}</p>}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 mb-3">
+                        <StepPill label="Shoot" status={t.video_status} icon={Video} link={t.video_link} active />
+                        <StepPill label="Edit" status={t.edit_status} icon={Film} link={t.edited_link} active={t.video_status === 'uploaded'} />
+                        <StepPill label="Design" status={t.design_status} icon={Palette} link={t.design_link} active />
+                        <StepPill label="Post" status={t.post_status} icon={Check} link={t.post_link} active={t.edit_status === 'uploaded' || t.design_status === 'uploaded'} />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {t.video_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#3B5249] hover:bg-[#2F4338] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("video"); setUploadLink(""); setShowUpload(true); }}><Video className="w-3 h-3 mr-1" />Upload Raw</Button>}
+                        {t.video_status === 'uploaded' && t.edit_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#7D6E83] hover:bg-[#6A5D70] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("edit"); setUploadLink(""); setShowUpload(true); }}><Film className="w-3 h-3 mr-1" />Upload Edit</Button>}
+                        {t.design_status !== 'uploaded' && <Button size="sm" variant="outline" className="rounded-full text-[10px] h-7 border-[#A66E4E] text-[#A66E4E] hover:bg-[#A66E4E]/5" onClick={() => { setSelectedTask(t); setUploadType("design"); setUploadLink(""); setShowUpload(true); }}><Palette className="w-3 h-3 mr-1" />Upload Design</Button>}
+                        {(t.edit_status === 'uploaded' || t.design_status === 'uploaded') && t.post_status !== 'posted' && <Button size="sm" className="rounded-full text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("post"); setUploadLink(""); setShowUpload(true); }}><Check className="w-3 h-3 mr-1" />Mark Posted</Button>}
+                      </div>
+                    </div>
+                  );
+                })}</div>
+              )}
+            </div>
           </TabsContent>
 
           {/* COMPLETED */}
           <TabsContent value="completed">
-            {completed.length === 0 ? <p className="text-center py-8 text-[#59615D] text-sm">No completed tasks</p> :
-            <div className="space-y-2">{completed.map(t => (
-              <div key={t.id} className="bg-white rounded-xl border border-[#E5E3DB] p-3 flex justify-between items-center">
-                <div><p className="font-medium text-sm">{t.title}</p>{t.pillar_title && <p className="text-[10px] text-[#A66E4E]">{t.pillar_title}</p>}</div>
-                <div className="flex gap-2 items-center">
-                  {t.post_link && <a href={t.post_link} target="_blank" rel="noreferrer" className="text-xs text-[#3B5249] underline"><Link className="w-3 h-3 inline mr-1" />Post</a>}
-                  <Badge className="bg-green-100 text-green-800 text-[8px]">POSTED</Badge>
+            <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
+              <h3 className="font-heading text-lg font-medium text-[#2C3531] mb-3">Completed Work — Portfolio</h3>
+              {completed.length === 0 ? (
+                <div className="text-center py-10 text-[#59615D]">
+                  <FileCheck2 className="w-10 h-10 mx-auto text-[#D4A373] mb-2" />
+                  <p className="text-sm">No completed scripts yet</p>
                 </div>
-              </div>
-            ))}</div>}
-          </TabsContent>
-
-          {/* GENERAL TASKS */}
-          <TabsContent value="general">
-            {generalTasks.length === 0 ? <p className="text-center py-8 text-[#59615D] text-sm">No general tasks</p> :
-            <div className="space-y-2">{generalTasks.map(t => (
-              <div key={t.id} className="bg-white rounded-xl border border-[#E5E3DB] p-3"><p className="font-medium text-xs">{t.title}</p><p className="text-[10px] text-[#59615D]">{t.description || t.content}</p><Badge className={`text-[8px] mt-1 ${t.status==='completed'?'bg-green-100 text-green-800':'bg-yellow-100 text-yellow-800'}`}>{t.status}</Badge></div>
-            ))}</div>}
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">{completed.map(t => (
+                  <div key={t.id} className="bg-gradient-to-br from-emerald-50 to-[#FAF8F3] rounded-xl border border-emerald-200 p-3 flex justify-between items-center">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" /><p className="font-medium text-sm text-[#2C3531] truncate">{t.title}</p></div>
+                      {t.pillar_title && <p className="text-[10px] text-[#A66E4E] ml-5">{t.pillar_title}</p>}
+                    </div>
+                    <div className="flex gap-1 items-center flex-shrink-0">
+                      {t.post_link && <a href={t.post_link} target="_blank" rel="noreferrer" className="text-xs text-emerald-700 hover:underline"><LinkIcon className="w-3 h-3 inline" />Post</a>}
+                      <Badge className="bg-emerald-100 text-emerald-800 text-[9px]">LIVE</Badge>
+                    </div>
+                  </div>
+                ))}</div>
+              )}
+            </div>
           </TabsContent>
 
           {/* SHOOT PLANS */}
           <TabsContent value="shoots">
-            <div className="bg-white rounded-xl border border-[#E5E3DB] p-5">
-              <div className="flex justify-between mb-3"><h3 className="font-heading font-medium">Shoot Plans & Deadlines</h3><Button size="sm" className="rounded-full bg-[#3B5249] text-white text-xs" onClick={()=>setShowShoot(true)} data-testid="add-shoot-btn">+ Add Plan</Button></div>
-              {shootPlans.length === 0 ? <p className="text-center py-6 text-[#59615D] text-sm">No shoot plans</p> :
-                <div className="space-y-2">{shootPlans.map(p=>(
-                  <div key={p.id} className="border border-[#E5E3DB] rounded-xl p-3 flex justify-between items-center" data-testid={`shoot-${p.id}`}>
-                    <div><p className="font-medium text-sm">{p.title} <Badge className="text-[8px] ml-1">{p.status}</Badge></p><p className="text-[10px] text-[#59615D]">📅 {p.shoot_date} {p.location?`📍 ${p.location}`:''} {p.deadline?`⏰ Due: ${p.deadline}`:''}</p>{p.notes&&<p className="text-[9px] text-[#A66E4E]">{p.notes}</p>}</div>
-                    <Select value={p.status} onValueChange={async(v)=>{await axios.put(`${API}/shoot-plans/${p.id}`,{status:v}); fetchData();}}><SelectTrigger className="h-7 w-24 text-[9px] rounded-full"><SelectValue/></SelectTrigger><SelectContent>{["scheduled","in_progress","completed","cancelled"].map(s=><SelectItem key={s} value={s} className="text-xs">{s.replace("_"," ")}</SelectItem>)}</SelectContent></Select>
-                  </div>
-                ))}</div>}
+            <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
+              <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
+                <div>
+                  <h3 className="font-heading text-lg font-medium text-[#2C3531]">Shoot Plans & Deadlines</h3>
+                  <p className="text-[11px] text-[#59615D]">Schedule shoots, track locations, hit deadlines.</p>
+                </div>
+                <Button size="sm" className="rounded-full bg-[#3B5249] hover:bg-[#2F4338] text-white text-xs" onClick={() => setShowShoot(true)} data-testid="add-shoot-btn"><CalendarDays className="w-3.5 h-3.5 mr-1" />New Shoot Plan</Button>
+              </div>
+              {shootPlans.length === 0 ? (
+                <div className="text-center py-10 text-[#59615D]">
+                  <Camera className="w-10 h-10 mx-auto text-[#D4A373] mb-2" />
+                  <p className="text-sm">No shoot plans yet</p>
+                </div>
+              ) : (
+                <div className="space-y-2">{shootPlans.map(p => {
+                  const isOverdue = p.deadline && p.deadline < today && p.status !== 'completed' && p.status !== 'cancelled';
+                  const isToday = p.shoot_date === today && p.status !== 'completed' && p.status !== 'cancelled';
+                  return (
+                    <div key={p.id} className={`border rounded-xl p-3 flex justify-between items-center transition ${isOverdue ? 'border-rose-300 bg-rose-50/50' : isToday ? 'border-amber-300 bg-amber-50/50' : 'border-[#E5E3DB] hover:bg-[#FAF8F3]'}`} data-testid={`shoot-${p.id}`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${isOverdue ? 'bg-rose-100' : isToday ? 'bg-amber-100' : 'bg-[#3B5249]/10'}`}>
+                          <Camera className={`w-4 h-4 ${isOverdue ? 'text-rose-700' : isToday ? 'text-amber-700' : 'text-[#3B5249]'}`} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-medium text-sm text-[#2C3531] truncate">{p.title}</p>
+                            <Badge className={`text-[9px] border ${STATUS_STYLE(p.status)}`}>{p.status?.replace('_', ' ')}</Badge>
+                            {isToday && <Badge className="text-[9px] bg-amber-100 text-amber-800 border-amber-200">TODAY</Badge>}
+                            {isOverdue && <Badge className="text-[9px] bg-rose-100 text-rose-800 border-rose-200"><Flame className="w-2.5 h-2.5 mr-0.5" />OVERDUE</Badge>}
+                          </div>
+                          <p className="text-[10px] text-[#59615D]">📅 {p.shoot_date}{p.location && <> · 📍 {p.location}</>}{p.deadline && <> · ⏰ Due {p.deadline}</>}</p>
+                          {p.notes && <p className="text-[9px] text-[#A66E4E] mt-0.5">{p.notes}</p>}
+                        </div>
+                      </div>
+                      <Select value={p.status} onValueChange={async (v) => { await axios.put(`${API}/shoot-plans/${p.id}`, { status: v }); fetchData(); }}>
+                        <SelectTrigger className={`h-7 w-28 text-[9px] rounded-full border ${STATUS_STYLE(p.status)}`}><SelectValue /></SelectTrigger>
+                        <SelectContent>{["scheduled", "in_progress", "completed", "cancelled"].map(s => <SelectItem key={s} value={s} className="text-xs">{s.replace('_', ' ')}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })}</div>
+              )}
             </div>
           </TabsContent>
 
-          {/* SMM ASSIGNMENTS */}
-          <TabsContent value="assignments">
-            <div className="bg-white rounded-xl border border-[#E5E3DB] p-5">
-              <h3 className="font-heading font-medium mb-3">Assignments from SMM / Strategist ({assignments.length})</h3>
-              {assignments.length===0 ? <p className="text-center py-6 text-[#59615D] text-sm">No assignments. Wait for SMM to assign content.</p> :
-                <div className="space-y-2">{assignments.map(a=>(
-                  <div key={a.id} className="border border-[#E5E3DB] rounded-xl p-3" data-testid={`my-asn-${a.id}`}>
-                    <div className="flex justify-between items-start gap-2 flex-wrap">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap"><p className="font-medium text-sm">{a.title}</p>
-                          <Badge variant="outline" className="text-[8px] capitalize">{a.content_type}</Badge>
-                          <Badge variant="outline" className="text-[8px] capitalize">{a.platform}</Badge>
-                          <Badge className={`text-[8px] ${a.status==='completed'||a.status==='approved'?'bg-green-100 text-green-800':a.status==='submitted'?'bg-blue-100 text-blue-800':a.status==='revision'?'bg-orange-100 text-orange-800':a.status==='in_progress'?'bg-purple-100 text-purple-800':'bg-yellow-100 text-yellow-800'}`}>{a.status}</Badge>
-                          {a.priority==='high'&&<Badge className="text-[8px] bg-red-100 text-red-800">HIGH</Badge>}
-                        </div>
-                        <p className="text-[10px] text-[#59615D]">From: {a.assigned_by_name} {a.deadline&&`| ⏰ ${a.deadline}`} {a.revision_count>0&&`| Rev ${a.revision_count}`}</p>
-                        {a.description&&<p className="text-[10px] text-[#59615D] mt-1">{a.description}</p>}
-                        {a.script && <details className="mt-1"><summary className="text-[10px] text-[#3B5249] cursor-pointer underline">View Script</summary><pre className="text-[10px] mt-1 bg-[#F9F8F6] p-2 rounded whitespace-pre-wrap">{a.script}</pre></details>}
-                        {a.reference_links && <p className="text-[10px] text-blue-700 mt-1">🔗 {a.reference_links}</p>}
-                        {a.feedback&&<p className="text-[10px] text-purple-700 mt-1">⚠ Feedback: "{a.feedback}"</p>}
-                        {a.completion_link&&<p className="text-[10px] text-green-700 mt-0.5">✓ Submitted: {a.completion_link}</p>}
-                      </div>
-                      <Button size="sm" className="rounded-full text-[10px] h-7 bg-[#3B5249] text-white" onClick={()=>{setUpdatingAsn(a);setUpdateForm({status:a.status==='assigned'?'in_progress':a.status,completion_link:a.completion_link||"",completion_notes:a.completion_notes||""});}} data-testid={`update-asn-${a.id}`}>Update Status</Button>
-                    </div>
+          {/* GENERAL */}
+          <TabsContent value="general">
+            <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
+              <h3 className="font-heading text-lg font-medium text-[#2C3531] mb-3">Team Tasks</h3>
+              {generalTasks.length === 0 ? (
+                <div className="text-center py-10 text-[#59615D]">
+                  <ListChecks className="w-10 h-10 mx-auto text-[#D4A373] mb-2" />
+                  <p className="text-sm">No team tasks</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">{generalTasks.map(t => (
+                  <div key={t.id} className="border border-[#E5E3DB] rounded-xl p-3 hover:bg-[#FAF8F3] transition">
+                    <p className="font-medium text-xs text-[#2C3531]">{t.title}</p>
+                    <p className="text-[10px] text-[#59615D] mt-0.5 line-clamp-2">{t.description || t.content}</p>
+                    <Badge className={`text-[9px] mt-1 border ${STATUS_STYLE(t.status)}`}>{t.status}</Badge>
                   </div>
-                ))}</div>}
+                ))}</div>
+              )}
             </div>
           </TabsContent>
+
+          {/* MY SHEET */}
+          <TabsContent value="mysheet"><DailyTaskSheet titleSuffix="Content Developer" /></TabsContent>
         </Tabs>
       </div>
 
-      {/* Update Assignment Status Dialog */}
-      <Dialog open={!!updatingAsn} onOpenChange={(o)=>!o&&setUpdatingAsn(null)}><DialogContent className="rounded-2xl" data-testid="update-asn-dialog"><DialogHeader><DialogTitle className="font-heading">Update Status: {updatingAsn?.title}</DialogTitle></DialogHeader>
-        <div className="space-y-3">
-          <Select value={updateForm.status} onValueChange={v=>setUpdateForm(f=>({...f,status:v}))}><SelectTrigger className="rounded-xl"><SelectValue/></SelectTrigger><SelectContent>{["in_progress","submitted","completed"].map(s=><SelectItem key={s} value={s} className="capitalize">{s.replace("_"," ")}</SelectItem>)}</SelectContent></Select>
-          <div><Label className="text-xs">Completion Link (Drive/YouTube/file)</Label><Input value={updateForm.completion_link} onChange={e=>setUpdateForm(f=>({...f,completion_link:e.target.value}))} className="rounded-xl" data-testid="update-link-input"/></div>
-          <div><Label className="text-xs">Notes / Comments to SMM</Label><Input value={updateForm.completion_notes} onChange={e=>setUpdateForm(f=>({...f,completion_notes:e.target.value}))} className="rounded-xl"/></div>
-          <p className="text-[10px] text-[#A66E4E]">📩 SMM will receive a notification with your update</p>
-          <Button onClick={async()=>{try{await axios.put(`${API}/content-assignments/${updatingAsn.id}`,updateForm); toast.success("Updated! SMM notified");setUpdatingAsn(null); fetchData();}catch(e){toast.error(e.response?.data?.detail||"Failed");}}} className="w-full rounded-full bg-[#3B5249] text-white" data-testid="update-asn-submit">Submit Update</Button>
-        </div>
-      </DialogContent></Dialog>
-      <Dialog open={showShoot} onOpenChange={setShowShoot}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle className="font-heading">Add Shoot Plan</DialogTitle></DialogHeader>
-        <div className="space-y-3">
-          <Input placeholder="Title" value={shootForm.title} onChange={e=>setShootForm(f=>({...f,title:e.target.value}))} className="rounded-xl" data-testid="shoot-title-input"/>
-          <div><Label className="text-xs">Shoot Date</Label><Input type="date" value={shootForm.shoot_date} onChange={e=>setShootForm(f=>({...f,shoot_date:e.target.value}))} className="rounded-xl"/></div>
-          <Input placeholder="Location" value={shootForm.location} onChange={e=>setShootForm(f=>({...f,location:e.target.value}))} className="rounded-xl"/>
-          <div><Label className="text-xs">Deadline</Label><Input type="date" value={shootForm.deadline} onChange={e=>setShootForm(f=>({...f,deadline:e.target.value}))} className="rounded-xl"/></div>
-          <Input placeholder="Notes" value={shootForm.notes} onChange={e=>setShootForm(f=>({...f,notes:e.target.value}))} className="rounded-xl"/>
-          <Button onClick={async()=>{if(!shootForm.title)return toast.error("Title required");try{await axios.post(`${API}/shoot-plans`,shootForm); toast.success("Added");setShowShoot(false);setShootForm({title:"",shoot_date:new Date().toISOString().slice(0,10),location:"",deadline:"",notes:""}); fetchData();}catch{toast.error("Failed");}}} className="w-full rounded-full bg-[#3B5249] text-white" data-testid="shoot-submit">Add</Button>
-        </div>
-      </DialogContent></Dialog>
-
       {/* UPLOAD DIALOG */}
-      <Dialog open={showUpload} onOpenChange={setShowUpload}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle className="font-heading">Upload {uploadType === "video" ? "Raw Video" : uploadType === "edit" ? "Edited Video" : uploadType === "design" ? "Design" : "Post Link"}</DialogTitle></DialogHeader>
-        <div className="space-y-3">
-          <p className="text-sm font-medium">{selectedTask?.title}</p>
-          <div><Label className="text-xs">{uploadType === "post" ? "Live Post URL" : "Google Drive / Link"}</Label><Input value={uploadLink} onChange={e => setUploadLink(e.target.value)} placeholder="https://..." className="rounded-xl" /></div>
-          <Button onClick={handleUpload} className="w-full rounded-full bg-[#3B5249] text-white">Upload</Button>
-        </div>
-      </DialogContent></Dialog>
+      <Dialog open={showUpload} onOpenChange={setShowUpload}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader><DialogTitle className="font-heading">Upload {uploadType === "video" ? "Raw Video" : uploadType === "edit" ? "Edited Video" : uploadType === "design" ? "Design" : "Post Link"}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div className="bg-[#FAF8F3] rounded-xl p-3 border border-[#EAE7DE]">
+              <p className="text-[10px] text-[#59615D] uppercase tracking-wider mb-1">Script</p>
+              <p className="text-sm font-medium text-[#2C3531]">{selectedTask?.title}</p>
+            </div>
+            <div>
+              <Label className="text-xs">{uploadType === "post" ? "Live Post URL" : "Google Drive / Public Link"}</Label>
+              <div className="relative">
+                <LinkIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#59615D]" />
+                <Input value={uploadLink} onChange={e => setUploadLink(e.target.value)} placeholder="https://..." className="rounded-xl pl-9" />
+              </div>
+            </div>
+            <Button onClick={handleUpload} className="w-full rounded-full bg-[#3B5249] hover:bg-[#2F4338] text-white">
+              <Upload className="w-3.5 h-3.5 mr-1" />Upload
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* SHOOT PLAN DIALOG */}
+      <Dialog open={showShoot} onOpenChange={setShowShoot}>
+        <DialogContent className="rounded-2xl"><DialogHeader><DialogTitle className="font-heading">New Shoot Plan</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div><Label className="text-xs">Title *</Label><Input placeholder="e.g. Product hero shots — Glow Serum" value={shootForm.title} onChange={e => setShootForm(f => ({ ...f, title: e.target.value }))} className="rounded-xl" data-testid="shoot-title-input" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label className="text-xs">Shoot Date</Label><Input type="date" value={shootForm.shoot_date} onChange={e => setShootForm(f => ({ ...f, shoot_date: e.target.value }))} className="rounded-xl" /></div>
+              <div><Label className="text-xs">Deadline</Label><Input type="date" value={shootForm.deadline} onChange={e => setShootForm(f => ({ ...f, deadline: e.target.value }))} className="rounded-xl" /></div>
+            </div>
+            <div><Label className="text-xs">Location</Label><Input placeholder="Studio / location" value={shootForm.location} onChange={e => setShootForm(f => ({ ...f, location: e.target.value }))} className="rounded-xl" /></div>
+            <div><Label className="text-xs">Notes</Label><Textarea placeholder="Equipment list / notes" value={shootForm.notes} onChange={e => setShootForm(f => ({ ...f, notes: e.target.value }))} className="rounded-xl" /></div>
+            <Button onClick={submitShoot} className="w-full rounded-full bg-[#3B5249] hover:bg-[#2F4338] text-white" data-testid="shoot-submit">Save Shoot Plan</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* UPDATE ASSIGNMENT DIALOG */}
+      <Dialog open={!!updatingAsn} onOpenChange={(o) => !o && setUpdatingAsn(null)}>
+        <DialogContent className="rounded-2xl" data-testid="update-asn-dialog">
+          <DialogHeader><DialogTitle className="font-heading flex items-center gap-2"><ArrowRight className="w-4 h-4 text-[#3B5249]" />Update: {updatingAsn?.title}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div><Label className="text-xs">Status</Label>
+              <Select value={updateForm.status} onValueChange={v => setUpdateForm(f => ({ ...f, status: v }))}>
+                <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="in_progress">In Progress — working on it</SelectItem>
+                  <SelectItem value="submitted">Submitted — ready for review</SelectItem>
+                  <SelectItem value="completed">Completed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Completion Link (Drive / YouTube / file)</Label>
+              <div className="relative">
+                <LinkIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#59615D]" />
+                <Input value={updateForm.completion_link} onChange={e => setUpdateForm(f => ({ ...f, completion_link: e.target.value }))} className="rounded-xl pl-9" placeholder="https://..." data-testid="update-link-input" />
+              </div>
+            </div>
+            <div><Label className="text-xs">Notes / Comments to SMM</Label><Textarea value={updateForm.completion_notes} onChange={e => setUpdateForm(f => ({ ...f, completion_notes: e.target.value }))} className="rounded-xl" placeholder="Anything SMM should know?" /></div>
+            <p className="text-[10px] text-[#A66E4E] flex items-center gap-1"><Sparkles className="w-3 h-3" />SMM will receive a notification with your update</p>
+            <Button onClick={submitAsn} className="w-full rounded-full bg-[#3B5249] hover:bg-[#2F4338] text-white" data-testid="update-asn-submit">
+              <Upload className="w-3.5 h-3.5 mr-1" />Submit Update
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

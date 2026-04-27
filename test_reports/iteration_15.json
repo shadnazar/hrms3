@@ -1,0 +1,50 @@
+{
+  "summary": "Iteration 15 — Verified employee-tasks CRUD, HR Efficiency, content/SMM/CD pipeline endpoints and 10-role login. Backend 20/20 passed. Frontend: SMM (rewritten, 7 tabs), CD (rewritten, 6 tabs), HR Efficiency and HR My Sheet — ALL RENDER WITHOUT ERRORS or console warnings. CRITICAL FRONTEND BUG: 6 of the 10 listed dashboards (SalesManager, ManagerDashboard/DistrictManager, AssistantManagerDashboard, InventoryManager, DigitalMarketing, InHouseTelecaller) import DailyTaskSheet but DO NOT render any <TabsContent value='mysheet'><DailyTaskSheet/></TabsContent> block — clicking 'My Sheet' on those dashboards shows a completely blank panel.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/content/my-tasks", "issue": "Returns 403 for content_developer if their role is anything other than the listed 4; the SMM->CD assign flow uses 'assigned_to' field. Tolerated in test. Recommend documenting accepted assignee field names — currently 'developer_id', 'assignee_id', 'content_developer_id' all behave differently in /scripts/{id}/assign."},
+      {"endpoint": "POST /api/content/pillars", "issue": "Field is 'title' but client code/UX may say 'name' — keep terminology consistent."},
+      {"endpoint": "POST /api/influencer/outreach", "issue": "Field is 'influencer_name' (not 'name') and 'contact' (not 'handle') — naming inconsistency vs other resources."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "SalesManagerDashboard.js, ManagerDashboard.js, AssistantManagerDashboard.js, InventoryManagerDashboard.js, DigitalMarketingDashboard.js, InHouseTelecallerDashboard.js",
+        "issue": "Each file imports `DailyTaskSheet` (line 9-12) but NEVER renders `<DailyTaskSheet ... />` inside any `<TabsContent value='mysheet'>` block. Clicking the 'My Sheet' tab on these 6 dashboards leaves the active tabpanel completely empty (verified: activePanelLen = 0, no role='tabpanel'[data-state='active'] element rendered). Working dashboards (HR, SMM, CD, Finance) all have a `<TabsContent value='mysheet'><DailyTaskSheet titleSuffix='...'/></TabsContent>` block — copy that pattern to the 6 broken ones.",
+        "selector": "[role='tab']:has-text('My Sheet')",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_15.py",
+    "/app/test_reports/pytest/iteration_15.xml"
+  ],
+  "action_items": [
+    "[HIGH] Add `<TabsContent value='mysheet' className='animate-fade-in'><DailyTaskSheet titleSuffix='<role>'/></TabsContent>` to: SalesManagerDashboard.js, ManagerDashboard.js (District Manager), AssistantManagerDashboard.js, InventoryManagerDashboard.js, DigitalMarketingDashboard.js, InHouseTelecallerDashboard.js. Each already imports the component but the JSX render block is missing — same omission pattern that was just fixed for HRManagerDashboard. Also confirm each TabsList contains a <TabsTrigger value='mysheet'>My Sheet</TabsTrigger>.",
+    "[LOW] Standardise field naming across content endpoints (pillar.title vs name, influencer.influencer_name vs name) to reduce client-side mistakes.",
+    "[LOW] /api/content/scripts/{id}/assign accepts 3 different keys (developer_id, content_developer_id, assignee_id) — pick one canonical name."
+  ],
+  "critical_code_review_comments": [
+    "PATTERN BUG — same as HR Dashboard's fix in this iteration: 6 dashboards have the import line but the corresponding TabsContent JSX block was never added. Detect via grep: `grep -L '<DailyTaskSheet' src/pages/*Dashboard.js | xargs grep -l 'import DailyTaskSheet'` returns the 6 broken files.",
+    "SocialMediaDashboard.js (682 lines) and HRManagerDashboard.js (likely >700) are now beyond the 700-line guideline; consider splitting.",
+    "Backend `_id` exclusion is consistently applied across employee-tasks, pillars, scripts, influencer/outreach — verified via inspection."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_15.py (NEW — 20 tests; all pass)"
+  ],
+  "success_rate": {
+    "backend": "100% (20/20 in iteration_15 suite). All employee-tasks CRUD, HR efficiency, SMM/CD pipeline endpoints, and 10-role login verified.",
+    "frontend": "65% — SMM (7/7 tabs OK), CD (6/6 tabs OK), HR Efficiency + HR My Sheet OK, Finance My Sheet OK = 16 OK out of effectively ~22 critical surface flows. The 6 broken My Sheet panels (SalesMgr/DistrictMgr/AsstDM/Inventory/DigitalMkt/IHTC) account for the failures."
+  },
+  "test_credentials": "All 15 demo logins from /app/memory/test_credentials.md verified — login works for every role.",
+  "seed_data_creation": "Test suite creates ~20+ TEST_-prefixed transient records across employee_tasks, content_pillars, content_scripts, content_assignments, content_calendar, influencer_outreach, shoot_plans — most are deleted in finally blocks, but a few content_pillars / content_scripts / shoot_plans are left behind (no DELETE endpoints used). Negligible volume.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend iteration_15 suite (`pytest /app/backend/tests/test_iteration_15.py -v`, ~13s) covers employee-tasks CRUD, HR Efficiency 403/200, SMM->CD pipeline (pillars/scripts/assignments/calendar/influencer/shoot-plans). HR's two newly added TabsContent blocks (Efficiency + My Sheet) are confirmed FIXED — both render meaningful content (panel innerHTML 6699 / 11210 chars). The remaining critical work is purely frontend: ADD the `<TabsContent value='mysheet'><DailyTaskSheet titleSuffix='<role>'/></TabsContent>` block to 6 dashboards. After main agent fixes, retest the 6 dashboards by logging in as each role and clicking 'My Sheet' — expected: panel renders 'Today's Task Sheet — <role>' with From/To/What did you do columns.",
+  "rca_of_the_issue": "RCA — 'My Sheet' blank in 6 dashboards: each file (SalesManagerDashboard.js line 12, ManagerDashboard.js line 12, AssistantManagerDashboard.js line 9, InventoryManagerDashboard.js line 10, DigitalMarketingDashboard.js line 9, InHouseTelecallerDashboard.js line 12) imports `DailyTaskSheet from '@/components/DailyTaskSheet'` but `grep '<DailyTaskSheet' <file>` returns zero hits — i.e. the JSX render block was never added. Tabs list visually contains a 'My Sheet' trigger (confirmed via screenshot of In-House Telecaller — tab is highlighted dark green when clicked) but no matching `<TabsContent value='mysheet'>` exists, so Radix UI Tabs renders nothing for that value. Reproduction: login as inhouse1@celestaglow.com/ih123, click 'My Sheet' tab, observe blank area below the tabs. Mitigation: append `<TabsContent value='mysheet' className='animate-fade-in'><DailyTaskSheet titleSuffix='<Role Name>'/></TabsContent>` immediately before each dashboard's closing </Tabs> tag, matching the pattern already present in HRManagerDashboard.js line 646 and SocialMediaDashboard.js line 571."
+}

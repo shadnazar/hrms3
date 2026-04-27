@@ -641,6 +641,10 @@ export default function HRManagerDashboard() {
           </div></TabsContent>
 
           {/* TASK SHEETS */}
+          <TabsContent value="efficiency"><EmployeeEfficiency /></TabsContent>
+
+          <TabsContent value="mysheet"><DailyTaskSheet titleSuffix="HR Manager" /></TabsContent>
+
           <TabsContent value="tasksheets"><div className="bg-white rounded-xl border border-[#E5E3DB] p-5">
             <h3 className="font-heading text-lg font-medium mb-4">Employee Task Sheets</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
