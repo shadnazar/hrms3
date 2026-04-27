@@ -2676,7 +2676,7 @@ async def get_pillars(current_user: dict = Depends(get_current_user)):
 
 @api_router.post("/content/scripts")
 async def create_script(data: dict, current_user: dict = Depends(get_current_user)):
-    if current_user['role'] not in ['admin', 'social_media_manager', 'content_strategist']:
+    if current_user['role'] not in ['admin', 'social_media_manager', 'content_strategist', 'content_developer']:
         raise HTTPException(status_code=403)
     content_type = data.get("content_type", "reel")  # reel | post | story | flyer | video | carousel | ad | blog
     platform = data.get("platform", "instagram")
@@ -2847,6 +2847,14 @@ async def get_influencer_outreach(current_user: dict = Depends(get_current_user)
 @api_router.put("/influencer/outreach/{eid}")
 async def update_influencer_outreach(eid: str, data: dict, current_user: dict = Depends(get_current_user)):
     update = {k: v for k, v in data.items() if k not in ["id", "_id"]}
+    # Enforce post_link when marking converted
+    if update.get("status") == "converted":
+        existing = await db.influencer_outreach.find_one({"id": eid}, {"_id": 0, "post_link": 1})
+        final_post_link = update.get("post_link") or (existing or {}).get("post_link") or ""
+        if not final_post_link.strip():
+            raise HTTPException(status_code=400, detail="post_link is required when marking converted")
+        update["post_link"] = final_post_link.strip()
+        update["converted_at"] = datetime.now(timezone.utc).isoformat()
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.influencer_outreach.update_one({"id": eid}, {"$set": update})
     return {"message": "Outreach updated"}

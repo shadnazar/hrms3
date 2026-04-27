@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 18 — Verified the SMM 5-tab simplification, content_developer's new ability to author scripts, the new ai_video content_type, and the mandatory post_link enforcement when an influencer is marked converted. Backend: 13/13 pytest tests pass (test_iteration_18.py) covering: (1) content_developer can POST /api/content/scripts (new permission), (2) ai_video content_type is accepted and falls back to reel step defaults, (3) PUT /api/influencer/outreach/{eid} with status='converted' and missing/blank post_link → 400, (4) PUT with status='converted' + post_link → 200 and post_link/converted_at persist, (5) full forward-to-CD → CD submit-post → SMM approve flow (post_status=posted, status=completed, post_approval_status=approved), (6) submit-post + direct_post empty link 400, (7) role-guard: telecaller cannot create script, SMM cannot submit-post, CD cannot approve-post. Frontend Playwright (Desktop 1920×1080) covered: (1) SMM dashboard shows EXACTLY 5 tabs — Pillars & Scripts / Posts to Approve / Calendar / Influencer Outreach / My Task Sheet — and NONE of the forbidden Production/Assignments/Tasks tabs; (2) New Script dialog content_type dropdown contains '✨ AI Video' option; (3) In Influencer tab, changing a row's status to 'converted' opens the convert-dialog with mandatory convert-post-link-input — submitting empty shows the 'Post link required' toast, submitting with a link persists and renders 'Live Post' on the row; (4) CD dashboard renders 5 tabs — Inbox from SMM / My Own Scripts / Completed / Shoots / My Task Sheet; (5) CD 'My Own Scripts' tab has cd-new-script-btn — creating a script (pillar+title) succeeds and shows 'Your Draft' badge on the new card with adaptive step pills.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/content/scripts (content_type=ai_video)", "issue": "Backend step_map has no 'ai_video' key — falls back to reel defaults {video:true,edit:true,design:false,post:true}. CD frontend's CT_META.ai_video is {video:false,edit:true,design:false,post:true} (Edit+Post, no Shoot) but is OVERRIDDEN at render time by `t.steps || ct.steps` (line 172 of ContentDeveloperDashboard.js). Net effect: an AI Video script displays Shoot+Edit+Post in the CD UI — contradicting the review_request statement 'AI Video = Edit+Post (no Shoot)'. Recommend adding 'ai_video': {video:False, edit:True, design:False, post:True} to step_map in /app/backend/server.py around line 2693."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_18.py",
+    "/app/test_reports/pytest/iter18.xml"
+  ],
+  "action_items": [
+    "(Optional, minor) Add `'ai_video': {'video': False, 'edit': True, 'design': False, 'post': True}` to step_map in server.py around line 2693 so AI Video scripts hide the Shoot step in the CD UI as the review_request specifies. Without this, AI Video scripts incorrectly show a Shoot pill."
+  ],
+  "critical_code_review_comments": [
+    "Backend step_map (server.py ~L2684) does NOT include 'ai_video' even though the frontend exposes it as a content_type — relies on reel fallback which is wrong UX. Add explicit entry.",
+    "Frontend ContentDeveloperDashboard.js renderScriptCard uses `t.steps || ct.steps` (L172) so backend-stored steps always win. This is correct architecture (backend = source of truth) but means client-side CT_META overrides are dead code for newly-created scripts. Either delete the CT_META.steps overrides or document the precedence.",
+    "The /api/influencer/outreach PUT endpoint enforces post_link on convert (L2851-2857) — good. But the role check at the top is missing entirely (any authenticated user can call it). Compare with POST/DELETE which gate on inhouse_telecaller/admin/SMM. Should add the same role guard to PUT.",
+    "SocialMediaDashboard.js (~570 lines) and ContentDeveloperDashboard.js (~497 lines) are now under the 700-line guideline — good cleanup from iter 17.",
+    "Two parallel endpoints still routing to influencer_outreach collection: /api/influencers/{iid} and /api/influencer/outreach/{eid} (flagged in iter17 as well; still un-deprecated)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_18.py"
+  ],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "100% (5/5 critical flows)"},
+  "test_credentials": "All from /app/memory/test_credentials.md PLUS contentdev@celestaglow.com / cd123 (seeded in DB; still NOT listed in test_credentials.md — recommend appending Content Developer entry).",
+  "seed_data_creation": "Created TEST_iter18_pillar via SMM, plus TEST_iter18_cd_own / TEST_iter18_ai / TEST_iter18_flyer / TEST_iter18_direct / TEST_iter18_direct2 / TEST_iter18_cd_ui_own scripts under that pillar, and TEST_iter18_inf + TEST_iter18_inf_ui influencer rows (one auto-deleted by fixture, one left). Volume small and TEST_-prefixed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth API key is 'token'. SMM has exactly 5 tabs with testids smm-tab-{pillars|approvals|calendar|influencer|mysheet}. CD has 5 tabs with testids cd-tab-{inbox|own|completed|shoots|mysheet}. Influencer convert flow uses convert-dialog + convert-post-link-input + convert-submit. CD own-script flow uses cd-new-script-btn + cd-own-pillar (Select) + cd-own-title + cd-own-submit. Backend GET /api/content-developers (NOT /api/content/content-developers) returns the CD list. Known minor inconsistency: ai_video stores reel-step defaults — flag for E1.",
+  "rca of the issue": "N/A — review focus is feature verification. The only minor inconsistency (ai_video step_map missing) has the fix prescribed in action_items."
+}
