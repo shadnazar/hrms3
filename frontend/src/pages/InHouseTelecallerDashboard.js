@@ -188,6 +188,7 @@ export default function InHouseTelecallerDashboard() {
                 <div key={t.id} className="border border-[#E5E3DB] rounded-lg p-3"><p className="font-medium text-xs">{t.title}</p><p className="text-[10px] text-[#59615D]">{t.description || t.content}</p><Badge className={`text-[8px] mt-1 ${t.status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>{t.status}</Badge></div>
               ))}</div>}
           </div></TabsContent>
+          <TabsContent value="mysheet" className="animate-fade-in"><DailyTaskSheet titleSuffix="In-House Telecaller" /></TabsContent>
         </Tabs>
       </div>
 

@@ -200,6 +200,7 @@ export default function AssistantManagerDashboard({ type = "district" }) {
             {fundRequests.length===0?<p className="text-center py-6 text-[#59615D] text-sm">No fund requests</p>:
             <div className="space-y-2">{fundRequests.map(f=>(<div key={f.id} className="border border-[#E5E3DB] rounded-lg p-3 flex justify-between"><div><p className="font-medium text-xs">Rs.{f.amount}</p><p className="text-[10px] text-[#59615D]">{f.purpose} | {f.created_at?.slice(0,10)}</p></div><Badge className={`text-[8px] ${f.status==='approved'?'bg-green-100 text-green-800':f.status==='rejected'?'bg-red-100 text-red-800':'bg-yellow-100 text-yellow-800'}`}>{f.status}</Badge></div>))}</div>}
           </div></TabsContent>
+          <TabsContent value="mysheet" className="animate-fade-in"><DailyTaskSheet titleSuffix="Assistant Manager" /></TabsContent>
         </Tabs>
       </div>
 

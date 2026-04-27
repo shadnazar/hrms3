@@ -393,6 +393,7 @@ export default function DigitalMarketingDashboard() {
               )}
             </div>
           </TabsContent>
+          <TabsContent value="mysheet" className="animate-fade-in"><DailyTaskSheet titleSuffix="Digital Marketing Manager" /></TabsContent>
         </Tabs>
       </div>
 

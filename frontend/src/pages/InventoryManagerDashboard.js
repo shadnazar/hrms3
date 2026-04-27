@@ -192,6 +192,7 @@ export default function InventoryManagerDashboard() {
                 ))}</div>}
             </div>
           </TabsContent>
+          <TabsContent value="mysheet" className="animate-fade-in"><DailyTaskSheet titleSuffix="Inventory Manager" /></TabsContent>
         </Tabs>
       </div>
 

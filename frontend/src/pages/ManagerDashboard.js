@@ -268,6 +268,7 @@ export default function ManagerDashboard() {
             <table className="w-full"><thead><tr className="border-b border-[#E5E3DB] bg-[#F9F8F6]">{["Date","User","Order","Amount","Commission","Status","Action"].map(h=><th key={h} className="text-left p-4 text-xs uppercase tracking-wider text-[#59615D]">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-[#E5E3DB]">{commissions.map(c=>(<tr key={c.id}><td className="p-4 text-sm">{c.created_at?.slice(0,10)}</td><td className="p-4 text-sm">{c.user_name} <Badge variant="outline" className="text-[10px]">{c.user_role}</Badge></td><td className="p-4 text-xs font-mono">{c.order_id}</td><td className="p-4 text-sm">Rs.{c.order_amount}</td><td className="p-4 text-sm font-semibold text-[#3B5249]">Rs.{c.commission_amount}</td><td className="p-4"><Badge className={`text-[10px] ${c.status==="paid"?"bg-green-100 text-green-800":"bg-yellow-100 text-yellow-800"}`}>{c.status}</Badge></td><td className="p-4">{c.status==="pending"&&<Button size="sm" className="rounded-full text-xs bg-[#6B8E6B] text-white" onClick={()=>markPaid(c.id)}>Pay</Button>}</td></tr>))}</tbody></table>
           </div></TabsContent>
+          <TabsContent value="mysheet" className="animate-fade-in"><DailyTaskSheet titleSuffix="District Manager" /></TabsContent>
         </Tabs>
       </div>
       {/* Dialogs */}

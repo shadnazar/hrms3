@@ -188,6 +188,7 @@ export default function SalesManagerDashboard() {
           <TabsContent value="contacts" className="animate-fade-in"><div className="bg-white rounded-2xl border border-[#E5E3DB] p-5"><div className="flex justify-between mb-4"><h3 className="font-heading text-lg font-medium">Contact Book</h3><Button size="sm" className="rounded-full bg-[#3B5249] text-white" onClick={()=>setShowAddContact(true)} data-testid="add-contact-btn"><Plus className="w-4 h-4 mr-1"/>Add</Button></div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">{contacts.map(c=>(<div key={c.id} className="border border-[#E5E3DB] rounded-xl p-4"><div className="flex justify-between"><p className="font-heading font-medium">{c.name}</p><Badge variant="outline" className="text-[10px]">{c.type}</Badge></div><p className="text-xs text-[#59615D]">{c.phone} | {c.email}</p>{c.notes&&<p className="text-xs text-[#59615D] mt-1 bg-[#F9F8F6] rounded-lg p-2">{c.notes}</p>}</div>))}</div>
           </div></TabsContent>
+          <TabsContent value="mysheet" className="animate-fade-in"><DailyTaskSheet titleSuffix="Sales Manager" /></TabsContent>
         </Tabs>
       </div>
       {/* Dialogs */}
