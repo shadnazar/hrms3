@@ -1,0 +1,65 @@
+{
+  "summary": "Iteration 14 — Exhaustive verification of phone-mandatory enforcement, phone display, delete-respawn fix, SMM→In-House Telecaller task assignment, full per-role user flow (create→login→edit→pw-change→login→delete→login-fails), and SMTP non-blocking. Created 66 new pytest cases in test_iteration_14.py — ALL 66 PASSED (100%). Combined with existing backend_test.py the suite is 175/180 passing (1 pre-existing legacy failure in TestTelecallerFlow.test_create_lead due to leftover seed phone uniqueness, 4 skipped). Frontend smoke confirms HR dashboard TDZ bug and Content Developer 403 from iteration 13 are FIXED.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/leads (legacy backend_test.py)",
+        "issue": "test_create_lead in old suite fails with 400 'Lead with this phone already exists' — not a product defect, just stale TEST_ phone left in DB. Recommend the legacy test be parameterised with uuid phone (or fix uniqueness check)."
+      },
+      {
+        "endpoint": "POST /api/tasks",
+        "issue": "Two duplicate route registrations exist in server.py (line 1135 AND line 1579), both decorated with @api_router.post('/tasks'). FastAPI silently keeps the first; harmless today but a foot-gun. Same duplication exists for GET /api/tasks (line 1146 and 1592) and PUT /api/tasks/{tid} (1152 and 1600)."
+      },
+      {
+        "endpoint": "GET /api/auth/me",
+        "issue": "(Carried from iteration_13) returns wrapped {user:{...}} while /auth/login returns flat {token, user}. Inconsistent shape — recommend consolidating."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Admin route /admin-panel",
+        "issues": ["Direct nav to /admin-panel rendered near-empty body (50 chars). The actual admin landing /dashboard renders fine. Either /admin-panel should be a real route or it should redirect; otherwise dead-end. Not blocking — admin dashboard at /dashboard works."]
+      },
+      {
+        "screen": "Content Developer dashboard",
+        "issues": ["Page renders without errors (363 chars) but is sparse — likely empty-state. Recommend richer empty-state UI."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration_14.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iteration_14.xml"
+  ],
+  "action_items": [
+    "(Cleanup) Remove duplicate /api/tasks POST/GET/PUT route registrations in server.py (lines 1135-1156 vs 1579-1605).",
+    "(Cleanup) Standardise auth response shape between /api/auth/login and /api/auth/me.",
+    "(Optional) Update legacy backend_test.py::test_create_lead to use uuid-based phone so it survives repeated runs.",
+    "(Optional) Add /admin-panel route or redirect from it to /dashboard to avoid blank page on direct navigation.",
+    "(Cleanup) Several TEST_ prefixed users remain in DB (test_user_09bd3c@test.com, test_user_a74648@test.com, test_user_038f67@test.com, test_user_39d8f2@test.com, etc.). Tombstone is set so they won't respawn but they still pollute the employee list. Consider an admin sweep DELETE for TEST_ users."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 4302 lines — exceeds the 700-line guideline by 6×. Split into routers (auth, hr, finance, content, inventory, marketing, tasks, etc.). The duplicate /api/tasks routes are a direct symptom of this single-file bloat — easy to miss in code review.",
+    "Phone-mandatory validation is correctly centralised in _create_user_factory (server.py line 885), but POST /api/hr-team has its own duplicate validator (line 942). Extract a shared helper validate_phone(phone) to prevent drift.",
+    "delete_user (line 2003) only works against ROLE_COLLECTIONS — users in db.hr_team (which are stored separately with hr_team_id) cannot be deleted via this endpoint. Confirm there is a parallel delete for hr_team rows or document the contract.",
+    "Welcome-email BackgroundTasks fix is good. Recommend adding a feature flag SEND_WELCOME_EMAILS to disable in CI to avoid SMTP cost on every test run."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration_14.py (NEW — 66 tests covering phone-mandatory matrix, phone display, delete-respawn, SMM→IH-TC task, full per-role flow, SMTP non-blocking, per-role login)"
+  ],
+  "success_rate": {
+    "backend": "100% on iteration_14 suite (66/66). 175/180 (97.2%) across all backend tests including legacy.",
+    "frontend": "Smoke 100% — HR dashboard renders (3504 chars, 23 tel: links), SMM dashboard renders, Content Developer renders without 403, Admin /dashboard renders. /admin-panel direct route is blank but is not the primary admin route."
+  },
+  "test_credentials": "All 15 demo logins from /app/memory/test_credentials.md verified via TestPerRoleLogin (15/15 = 100%). Master delete password XYCDF6F@123 verified via TestDeleteRespawn.",
+  "seed_data_creation": "test_iteration_14.py creates ~14 unique TEST_flow_<role>_<uuid>@example.com users in the per-role flow tests, all of which are deleted (and tombstoned) at end of each test. ~10 batch-create users in TestSmtpNonBlocking, all deleted. ~28 phone-mandatory smoke users, all deleted. Final DB state should have NO new TEST_ users from this iteration. Older TEST_ users from iteration 13 still exist in HR dashboard (~5 records).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Phone mandatory + phone display + delete-respawn-fix + SMM→IH-TC task flow are FULLY VERIFIED via /app/backend/tests/test_iteration_14.py. Run with: pytest /app/backend/tests/test_iteration_14.py -v (~60s, 66 tests). Iteration 13 critical bugs (HR TDZ crash, Content Developer 403) confirmed FIXED. Remaining cleanup work is non-blocking: duplicate /api/tasks routes, leftover TEST_ users from iter-13, /auth/me shape inconsistency, /admin-panel blank page. SMTP fire-and-forget verified — 10-user batch creation took <15s end-to-end including network.",
+  "rca_of_the_issue": "N/A — no critical regressions. Only the legacy backend_test.py::test_create_lead failure has a clear RCA: it asserts 200/201 but the seeded /api/leads enforces phone uniqueness (server.py line 473-474), and a previous run already created a lead with phone '9999999999'. Mitigation: parameterize lead phone with uuid in the legacy test (one-line fix in backend_test.py line ~195)."
+}

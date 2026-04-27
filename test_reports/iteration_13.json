@@ -1,0 +1,100 @@
+{
+  "summary": "Exhaustive end-to-end testing of Celesta Glow HRMS/CRM across all 15 roles. Backend pytest suite ran 114 tests: 103 passed, 4 failed, 7 skipped (skips were due to upstream-failure dependencies). Frontend smoke-tested login + dashboard render for 11 of 15 role dashboards. Two critical defects found: (1) HRManagerDashboard.js crashes on render (TDZ error - fetchDailyAtt referenced before useCallback declaration), making the entire HR dashboard unusable; (2) /api/production/my-briefs endpoint forbids the content_developer role, breaking the Content Developer dashboard's main data feed. Several minor issues, hydration warnings and API shape inconsistencies also found.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/production/my-briefs",
+        "issue": "Role guard blocks 'content_developer' (only allows videographer, editor, content_strategist, social_media_manager, admin). Content Developer dashboard at /content-developer cannot load its briefs. server.py:1788. Same problem on PUT /api/production/briefs/{bid}/upload-link (server.py:1799).",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "GET /api/auth/me",
+        "issue": "Returns wrapped {\"user\": {...}} but /api/auth/login returns {\"token\":..., \"user\":{...}}. Inconsistent contract. Frontend code reading r.role directly will break."
+      },
+      {
+        "endpoint": "POST /api/hr-team",
+        "issue": "Returns nested {\"member\": {\"id\":...}, \"message\":...} instead of flat {\"id\":...} like POST /api/leads, /api/campaigns, /api/influencers. Inconsistent shape across resource creation endpoints."
+      },
+      {
+        "endpoint": "POST /api/attendance/check-in",
+        "issue": "Returns 403 'Self check-in disabled. HR will mark your attendance.' for telecaller. AttendanceCheckIn.js component on login may show error. If self-check-in is disabled by design, the component should be hidden (not surface a 403 to users)."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "HRManagerDashboard",
+        "issue": "CRITICAL - Page renders blank (body_len=0). Runtime PageError: \"Cannot access 'fetchDailyAtt' before initialization\". useEffect on line 128 calls fetchDailyAtt which is declared via useCallback on line 234 (temporal dead zone). HR Manager dashboard is completely broken.",
+        "selector": "/hr-manager route",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "AgentPortal (leaderboard)",
+        "issue": "React hydration error: <p> cannot contain <div>. Badge component renders as <div> but is nested inside <p className=\"text-xs font-medium\"> (AgentPortal.js line 121). Visible in console as repeating warning.",
+        "selector": "[data-testid='agent-leaderboard'] p > Badge",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Content Developer dashboard data load",
+        "issue": "Dashboard at /content-developer calls GET /api/production/my-briefs which returns 403 for the content_developer role. The dashboard cannot show any briefs/assignments.",
+        "affected_selectors": ["/content-developer page"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Multiple dashboards (telecaller, manager, content-developer, inventory, social-media)",
+        "issues": ["Body text content is very small (body_len 363-474 chars) suggesting many panels are empty-state or minimally populated. Not definitively a bug - could be no seed data for those roles - but visually very thin pages compared to digital_marketing (726) and admin (1533)."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iteration_13.xml"
+  ],
+  "action_items": [
+    "FIX HRManagerDashboard.js: Move the `fetchDailyAtt` and `fetchMonthlyAtt` useCallback declarations ABOVE the useEffect on line 128, OR replace the useEffect dependency to inline the fetch. This is a hard crash blocking the entire HR role.",
+    "FIX server.py:1788 - add 'content_developer' to the allowed roles list in GET /api/production/my-briefs. Likely also add it to PUT /api/production/briefs/{bid}/upload-link (line 1799).",
+    "FIX AgentPortal.js:121 - replace outer <p> with <span> or move Badge outside the <p>. (Badge ui component renders a <div>, which is invalid inside <p>.)",
+    "Standardise API response shape across resource creation endpoints: POST /api/hr-team returns {member:{id}}; others return flat {id}. Pick one convention.",
+    "Consider hiding AttendanceCheckIn UI when self-check-in is disabled, or change endpoint to return 200 + {disabled:true} instead of 403."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 4253 lines in a single file - urgent need to split into routers (auth, hr, finance, content, inventory, marketing, etc.) for maintainability.",
+    "Many endpoints repeat the role-check pattern `if current_user['role'] not in [...]: raise HTTPException(403)`. This should be a reusable dependency `require_roles(*roles)` to avoid drift like the content_developer/my-briefs bug.",
+    "Inconsistent status codes and response wrappers across CRUD endpoints (some return flat objects, some return {message:..., entity:...}). Tighten the contract.",
+    "AgentPortal renders Badge inside <p> - same anti-pattern likely exists elsewhere; sweep for `<p>...<Badge` and `<p>...<div`.",
+    "useCallback / useEffect ordering in HRManagerDashboard suggests no lint rule for `react-hooks/exhaustive-deps` is enforced - enable ESLint react-hooks plugin to catch TDZ-style errors at build time.",
+    "Many dashboards were observed with <500 chars of rendered text - either UI is over-conditional on data presence (showing nothing when arrays are empty) or seed data is missing for those roles. Add empty-state UIs."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (newly created - 114 tests covering 15 roles, all CRUD + integrity)"
+  ],
+  "success_rate": {
+    "backend": "90% (103/114 = 90.4% passed; only 4 real failures, 7 skipped due to upstream)",
+    "frontend": "82% (9/11 dashboards rendered cleanly; HR fully broken; AgentPortal renders but with hydration errors)"
+  },
+  "test_credentials": "All 15 demo logins from /app/memory/test_credentials.md verified working via /api/auth/login (15/15 = 100%).",
+  "seed_data_creation": "Tests created TEST_ prefixed: 1 hr-team user, 1 lead, 1 hiring candidate, 1 campaign (deleted), 1 influencer (deleted). A few TEST_ records remain in DB and may need cleanup later.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test suite at /app/backend/tests/backend_test.py is ready for regression. Run with: pytest /app/backend/tests/backend_test.py -v. Two critical fixes needed by main agent: (1) /app/frontend/src/pages/HRManagerDashboard.js TDZ bug at lines 128 vs 234, (2) /app/backend/server.py line 1788 add content_developer to allowed roles. Once main agent fixes, re-run the suite + re-test HR and Content Developer dashboards. Did NOT exhaustively click every button in every dashboard due to time budget - focus next iteration on per-dashboard interactive flows (create order approve, create lead workflow telecaller->order, payroll generation, campaign metrics save, influencer dispatch). Did NOT verify commission engine end-to-end (would need: telecaller creates lead -> agent creates order -> SM approves -> DM ships -> deliver -> verify commission rows for all roles in finance ledger).",
+  "rca_of_critical_issues": {
+    "hr_manager_dashboard_crash": {
+      "symptom": "Blank page, body innerText length = 0 on /hr-manager route after successful login.",
+      "root_cause": "Temporal Dead Zone (TDZ) ReferenceError. /app/frontend/src/pages/HRManagerDashboard.js line 128 has `useEffect(() => { fetchDailyAtt(attDate); }, [attDate, fetchDailyAtt]);` but `fetchDailyAtt` is declared via `useCallback` on line 234 - more than 100 lines later. Because `const` declarations are hoisted but not initialized, accessing the variable in the useEffect closure throws \"Cannot access 'fetchDailyAtt' before initialization\" on first render, which propagates up and unmounts the component.",
+      "reproduction": "Login as hrmanager@celestaglow.com / hr123 -> redirect to /hr-manager -> blank screen, console PageError.",
+      "mitigation": "Move both fetchDailyAtt and fetchMonthlyAtt useCallback declarations ABOVE all useEffects that depend on them, OR (simpler) inline the fetch inside the useEffect."
+    },
+    "content_developer_403": {
+      "symptom": "Content Developer cannot see any production briefs.",
+      "root_cause": "server.py:1788 role whitelist for /api/production/my-briefs only includes ['videographer','editor','content_strategist','social_media_manager','admin']. The role 'content_developer' (which exists in the user table and has its own dashboard) is missing.",
+      "reproduction": "curl /api/production/my-briefs with content_developer's bearer token -> 403 Forbidden.",
+      "mitigation": "Add 'content_developer' to allowed roles on lines 1788 and 1799."
+    }
+  }
+}
