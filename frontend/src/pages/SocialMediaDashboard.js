@@ -75,7 +75,7 @@ export default function SocialMediaDashboard() {
   const [selectedScript, setSelectedScript] = useState(null);
   const [expandedPillar, setExpandedPillar] = useState(null);
   const [pillarForm, setPillarForm] = useState({ title: "", description: "" });
-  const [scriptForm, setScriptForm] = useState({ pillar_id: "", title: "", script_text: "", priority: "P2" });
+  const [scriptForm, setScriptForm] = useState({ pillar_id: "", title: "", script_text: "", priority: "P2", content_type: "reel", platform: "instagram", deadline: "" });
   const [assignForm, setAssignForm] = useState({ content_developer_id: "" });
   const [taskForm, setTaskForm] = useState({ title: "", description: "", assigned_to: "", priority: "medium" });
   const [calForm, setCalForm] = useState({ title: "", platform: "instagram", content_type: "post", scheduled_date: "", notes: "" });
@@ -135,7 +135,7 @@ export default function SocialMediaDashboard() {
   };
   const createScript = async () => {
     if (!scriptForm.pillar_id || !scriptForm.title) return toast.error("Fill required fields");
-    try { await axios.post(`${API}/content/scripts`, scriptForm); toast.success("Script created"); setShowScript(false); setScriptForm({ pillar_id: "", title: "", script_text: "", priority: "P2" }); fetchData(); }
+    try { await axios.post(`${API}/content/scripts`, scriptForm); toast.success("Script created"); setShowScript(false); setScriptForm({ pillar_id: "", title: "", script_text: "", priority: "P2", content_type: "reel", platform: "instagram", deadline: "" }); fetchData(); }
     catch (e) { toast.error(e.response?.data?.detail || "Failed"); }
   };
   const assignScript = async () => {
@@ -232,6 +232,7 @@ export default function SocialMediaDashboard() {
             {[
               { v: "pillars", l: "Content Pillars", i: Layers },
               { v: "pipeline", l: "Production", i: Film },
+              { v: "approvals", l: `Posts to Approve (${allScripts.filter(s => s.post_approval_status === 'pending').length})`, i: CheckCircle2 },
               { v: "calendar", l: "Calendar", i: CalendarDays },
               { v: "assignments", l: "Assignments", i: Rocket },
               { v: "influencer", l: "Influencer", i: Megaphone },
@@ -289,7 +290,10 @@ export default function SocialMediaDashboard() {
                                     <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                                       <p className="font-medium text-xs text-[#2C3531]">{s.title}</p>
                                       <Badge className={`text-[9px] border ${pr.cls}`}>{pr.label}</Badge>
+                                      <Badge variant="outline" className="text-[9px] capitalize bg-[#3B5249]/5">{s.content_type || 'reel'}</Badge>
                                       <Badge variant="outline" className="text-[9px] capitalize">{s.status}</Badge>
+                                      {s.post_approval_status === 'pending' && <Badge className="bg-blue-100 text-blue-800 text-[9px]">✋ Pending Approval</Badge>}
+                                      {s.post_approval_status === 'rejected' && <Badge className="bg-rose-100 text-rose-800 text-[9px]">⚠ Rejected</Badge>}
                                       {s.post_status === 'posted' && <Badge className="bg-emerald-100 text-emerald-800 text-[9px]"><CheckCircle2 className="w-2.5 h-2.5 mr-0.5" />LIVE</Badge>}
                                     </div>
                                     {s.script_text && <p className="text-[10px] text-[#59615D] line-clamp-2 leading-relaxed">{s.script_text}</p>}
@@ -361,6 +365,66 @@ export default function SocialMediaDashboard() {
                   </div>
                 ))}
               </div>
+            </div>
+          </TabsContent>
+
+          {/* POSTS TO APPROVE */}
+          <TabsContent value="approvals">
+            <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
+              <div className="mb-4">
+                <h3 className="font-heading text-lg font-medium text-[#2C3531]">Posts Pending Approval</h3>
+                <p className="text-[11px] text-[#59615D]">Content Developer has submitted posts — review the live link and approve or request revision. You can also post directly yourself.</p>
+              </div>
+              {(() => {
+                const pending = allScripts.filter(s => s.post_approval_status === 'pending');
+                const directable = allScripts.filter(s => s.post_status !== 'posted' && s.post_approval_status !== 'pending');
+                return (<>
+                  {pending.length === 0 ? (
+                    <div className="text-center py-8 text-[#59615D]">
+                      <CheckCircle2 className="w-10 h-10 mx-auto text-emerald-400 mb-2" />
+                      <p className="text-sm">Nothing pending approval — all caught up!</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 mb-5">{pending.map(s => (
+                      <div key={s.id} className="border border-blue-200 bg-blue-50/40 rounded-xl p-3" data-testid={`approval-${s.id}`}>
+                        <div className="flex justify-between items-start gap-2 flex-wrap">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-medium text-sm text-[#2C3531]">{s.title}</p>
+                              <Badge variant="outline" className="text-[9px] capitalize">{s.content_type || 'reel'}</Badge>
+                              <PlatformPill platform={s.platform || 'instagram'} />
+                              <Badge className="text-[9px] bg-blue-100 text-blue-800 border-blue-200">✋ Pending Approval</Badge>
+                            </div>
+                            <p className="text-[10px] text-[#59615D] mt-0.5">Submitted by <span className="text-[#A66E4E] font-medium">{s.post_submitted_by_name || 'CD'}</span>{s.post_submitted_at && ` · ${s.post_submitted_at.slice(0, 10)}`}</p>
+                            {s.post_notes && <p className="text-[10px] text-[#A66E4E] italic mt-0.5">CD: "{s.post_notes}"</p>}
+                            {s.post_link && <a href={s.post_link} target="_blank" rel="noreferrer" className="text-[10px] text-blue-700 hover:underline break-all mt-1 inline-flex items-center gap-1"><Link2 className="w-2.5 h-2.5" />{s.post_link}</a>}
+                          </div>
+                          <div className="flex flex-col gap-1 items-end">
+                            <Button size="sm" className="rounded-full text-[10px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={async () => { try { await axios.post(`${API}/content/scripts/${s.id}/approve-post`, { action: "approve" }); toast.success("Approved — post is now live"); fetchData(); } catch (e) { toast.error(e.response?.data?.detail || "Failed"); } }} data-testid={`approve-post-${s.id}`}><CheckCircle2 className="w-3 h-3 mr-1" />Approve</Button>
+                            <Button size="sm" variant="outline" className="rounded-full text-[10px] h-7 text-orange-600 border-orange-300 hover:bg-orange-50" onClick={async () => { const fb = window.prompt("Revision feedback to CD:"); if (fb) { try { await axios.post(`${API}/content/scripts/${s.id}/approve-post`, { action: "reject", feedback: fb }); toast.success("Sent back for revision"); fetchData(); } catch (e) { toast.error(e.response?.data?.detail || "Failed"); } } }}>Request Revision</Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}</div>
+                  )}
+                  <div className="border-t border-[#E5E3DB] pt-4">
+                    <p className="text-[11px] text-[#59615D] mb-2 font-semibold uppercase tracking-wider">Or post directly (no CD submission)</p>
+                    {directable.length === 0 ? (
+                      <p className="text-[11px] text-[#59615D] italic">No other scripts awaiting posting.</p>
+                    ) : (
+                      <div className="space-y-1 max-h-64 overflow-y-auto">{directable.slice(0, 30).map(s => (
+                        <div key={s.id} className="flex justify-between items-center p-2 rounded-lg hover:bg-[#FAF8F3] border border-[#EAE7DE]">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-[#2C3531] truncate">{s.title}</p>
+                            <p className="text-[10px] text-[#59615D]">{s.content_type || 'reel'} · {s.platform || 'instagram'} · {s.status}</p>
+                          </div>
+                          <Button size="sm" variant="outline" className="rounded-full text-[9px] h-6 text-[#3B5249] border-[#3B5249]" onClick={async () => { const link = window.prompt("Live post URL:"); if (link) { try { await axios.post(`${API}/content/scripts/${s.id}/approve-post`, { action: "direct_post", post_link: link }); toast.success("Posted directly"); fetchData(); } catch (e) { toast.error(e.response?.data?.detail || "Failed"); } } }}><Rocket className="w-3 h-3 mr-1" />Post Now</Button>
+                        </div>
+                      ))}</div>
+                    )}
+                  </div>
+                </>);
+              })()}
             </div>
           </TabsContent>
 
@@ -522,11 +586,11 @@ export default function SocialMediaDashboard() {
                       </div>
                     </div>
                     <div className="flex gap-1 items-center flex-shrink-0">
-                      <Select value={e.status} onValueChange={async (v) => { await axios.put(`${API}/influencers/${e.id}`, { status: v }); fetchData(); }}>
+                      <Select value={e.status} onValueChange={async (v) => { await axios.put(`${API}/influencer/outreach/${e.id}`, { status: v }); toast.success("Status updated"); fetchData(); }}>
                         <SelectTrigger className={`h-7 w-28 text-[9px] rounded-full border ${STATUS_STYLE(e.status)}`}><SelectValue /></SelectTrigger>
                         <SelectContent>{["pending", "contacted", "responded", "product_sent", "converted", "rejected"].map(s => <SelectItem key={s} value={s} className="text-xs capitalize">{s.replace('_', ' ')}</SelectItem>)}</SelectContent>
                       </Select>
-                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500 hover:bg-red-50" onClick={async () => { if (window.confirm("Delete?")) { await axios.delete(`${API}/influencers/${e.id}`); fetchData(); } }}><Trash2 className="w-3 h-3" /></Button>
+                      <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-red-500 hover:bg-red-50" onClick={async () => { if (window.confirm("Delete?")) { try { await axios.delete(`${API}/influencer/outreach/${e.id}`); toast.success("Deleted"); fetchData(); } catch (err) { toast.error(err.response?.data?.detail || "Delete failed"); } } }}><Trash2 className="w-3 h-3" /></Button>
                     </div>
                   </div>
                 ))}</div>
@@ -585,12 +649,47 @@ export default function SocialMediaDashboard() {
 
       {/* SCRIPT DIALOG */}
       <Dialog open={showScript} onOpenChange={setShowScript}>
-        <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle className="font-heading">New Script</DialogTitle></DialogHeader>
+        <DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle className="font-heading">New Script / Content</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div><Label className="text-xs">Content Pillar</Label><Select value={scriptForm.pillar_id} onValueChange={v => setScriptForm(f => ({ ...f, pillar_id: v }))}><SelectTrigger className="rounded-xl"><SelectValue placeholder="Select pillar" /></SelectTrigger><SelectContent>{pillars.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}</SelectContent></Select></div>
-            <div><Label className="text-xs">Script Title</Label><Input value={scriptForm.title} onChange={e => setScriptForm(f => ({ ...f, title: e.target.value }))} placeholder="e.g. Product Demo - Glow Serum" className="rounded-xl" data-testid="script-title-input" /></div>
-            <div><Label className="text-xs">Priority</Label><Select value={scriptForm.priority} onValueChange={v => setScriptForm(f => ({ ...f, priority: v }))}><SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="P1">P1 • Urgent</SelectItem><SelectItem value="P2">P2 • Normal</SelectItem><SelectItem value="P3">P3 • Low</SelectItem></SelectContent></Select></div>
-            <div><Label className="text-xs">Script / Brief</Label><Textarea value={scriptForm.script_text} onChange={e => setScriptForm(f => ({ ...f, script_text: e.target.value }))} placeholder="Full script or detailed brief for the production team..." className="rounded-xl min-h-[120px]" data-testid="script-text-input" /></div>
+            <div><Label className="text-xs">Content Pillar *</Label><Select value={scriptForm.pillar_id} onValueChange={v => setScriptForm(f => ({ ...f, pillar_id: v }))}><SelectTrigger className="rounded-xl"><SelectValue placeholder="Select pillar" /></SelectTrigger><SelectContent>{pillars.map(p => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}</SelectContent></Select></div>
+            <div><Label className="text-xs">Title *</Label><Input value={scriptForm.title} onChange={e => setScriptForm(f => ({ ...f, title: e.target.value }))} placeholder="e.g. Glow Serum Demo — Reel" className="rounded-xl" data-testid="script-title-input" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label className="text-xs">Content Type *</Label>
+                <Select value={scriptForm.content_type} onValueChange={v => setScriptForm(f => ({ ...f, content_type: v }))}>
+                  <SelectTrigger className="rounded-xl" data-testid="script-content-type"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="reel">🎬 Reel (shoot → edit → post)</SelectItem>
+                    <SelectItem value="video">📹 Long Video</SelectItem>
+                    <SelectItem value="story">📸 Story (photo + caption)</SelectItem>
+                    <SelectItem value="post">🖼 Static Post (design → post)</SelectItem>
+                    <SelectItem value="carousel">🎠 Carousel (multiple designs)</SelectItem>
+                    <SelectItem value="flyer">📰 Flyer / Poster (design only)</SelectItem>
+                    <SelectItem value="ad">💰 Paid Ad (shoot + edit + design)</SelectItem>
+                    <SelectItem value="blog">✍ Blog / Caption</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div><Label className="text-xs">Platform</Label>
+                <Select value={scriptForm.platform} onValueChange={v => setScriptForm(f => ({ ...f, platform: v }))}>
+                  <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectContent>{["instagram", "facebook", "youtube", "tiktok", "linkedin", "twitter", "whatsapp", "blog"].map(p => <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label className="text-xs">Priority</Label><Select value={scriptForm.priority} onValueChange={v => setScriptForm(f => ({ ...f, priority: v }))}><SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="P1">P1 • Urgent</SelectItem><SelectItem value="P2">P2 • Normal</SelectItem><SelectItem value="P3">P3 • Low</SelectItem></SelectContent></Select></div>
+              <div><Label className="text-xs">Deadline</Label><Input type="date" value={scriptForm.deadline} onChange={e => setScriptForm(f => ({ ...f, deadline: e.target.value }))} className="rounded-xl" /></div>
+            </div>
+            <div><Label className="text-xs">Script / Brief</Label><Textarea value={scriptForm.script_text} onChange={e => setScriptForm(f => ({ ...f, script_text: e.target.value }))} placeholder="Full script, shot list, or detailed brief for the production team..." className="rounded-xl min-h-[120px]" data-testid="script-text-input" /></div>
+            <div className="bg-[#FAF8F3] rounded-xl p-3 border border-[#EAE7DE] text-[10px] text-[#59615D] leading-relaxed">
+              <p className="font-semibold text-[#3B5249] uppercase tracking-wider mb-1 text-[9px]">Production Steps (auto-enabled for {scriptForm.content_type})</p>
+              {(() => {
+                const STEP_MAP = { reel: ["Shoot","Edit","Post"], video: ["Shoot","Edit","Post"], story: ["Shoot","Design","Post"], post: ["Design","Post"], carousel: ["Design","Post"], flyer: ["Design","Post"], ad: ["Shoot","Edit","Design","Post"], blog: ["Write","Post"] };
+                return (STEP_MAP[scriptForm.content_type] || STEP_MAP.reel).map((s, i, arr) => (
+                  <span key={s}>{s}{i < arr.length - 1 ? " → " : ""}</span>
+                ));
+              })()}
+            </div>
             <Button onClick={createScript} className="w-full rounded-full bg-[#3B5249] hover:bg-[#2F4338] text-white">Create Script</Button>
           </div>
         </DialogContent>

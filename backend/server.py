@@ -1101,6 +1101,77 @@ async def delete_expense(eid: str, data: dict, current_user: dict = Depends(get_
     return {"message": "Expense deleted and balance restored"}
 
 # ==================== PAYROLL ====================
+@api_router.get("/payroll/suggest/{user_id}")
+async def suggest_payroll(user_id: str, month: str = "", year: str = "", current_user: dict = Depends(get_current_user)):
+    """Auto-compute payroll suggestion from attendance: hours_worked, present/half days, and hourly rate."""
+    if current_user['role'] not in ['admin', 'finance_manager', 'hr_manager']:
+        raise HTTPException(status_code=403)
+    ist = _ist_now()
+    m = (month or str(ist.month)).zfill(2)
+    y = year or str(ist.year)
+    prefix = f"{y}-{m}"
+    # Find user
+    user = None
+    user_role = None
+    for role, coll in ROLE_COLLECTIONS.items():
+        u = await db[coll].find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+        if u:
+            user = u
+            user_role = role
+            break
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    records = await db.attendance.find({"user_id": user_id, "date": {"$regex": f"^{prefix}"}}, {"_id": 0}).to_list(500)
+    total_hours = round(sum(r.get('hours_worked') or 0 for r in records), 2)
+    present_days = len([r for r in records if r.get('status') == 'present'])
+    half_days = len([r for r in records if r.get('status') == 'half_day'])
+    leave_days = len([r for r in records if r.get('status') == 'leave'])
+    absent_days = len([r for r in records if r.get('status') == 'absent'])
+    working_days = present_days + half_days * 0.5
+    # Hourly rate = monthly salary / (total_working_days * standard_hours_per_day)
+    base_salary = user.get('salary', 0) or 0
+    standard_hours_per_day = 8.5  # 9:30-18:00 minus 30min lunch
+    total_working_days = 26
+    hourly_rate = round(base_salary / (total_working_days * standard_hours_per_day), 2) if base_salary > 0 else 0
+    computed_salary = round(hourly_rate * total_hours, 2) if total_hours > 0 else round(base_salary * (working_days / total_working_days), 2)
+    # Pending advances
+    advs = await db.advances.find({"user_id": user_id, "status": "active", "deducted_in_payroll": False}, {"_id": 0}).to_list(100)
+    advance_deductions = round(sum(a.get('amount', 0) for a in advs), 2)
+    # Pending commissions this month
+    comm_total = 0
+    try:
+        coms = await db.commissions.find({"user_id": user_id, "status": "pending"}, {"_id": 0}).to_list(100)
+        for c in coms:
+            cd = c.get('created_at', '')
+            if cd[:7] == prefix:
+                comm_total += c.get('commission_amount', 0)
+    except Exception:
+        pass
+    return {
+        "user_id": user_id,
+        "user_name": user.get('name', ''),
+        "user_role": user_role,
+        "month": m, "year": y,
+        "attendance": {
+            "total_hours": total_hours,
+            "present_days": present_days,
+            "half_days": half_days,
+            "leave_days": leave_days,
+            "absent_days": absent_days,
+            "working_days": working_days,
+            "marked_days": len(records),
+            "total_working_days": total_working_days,
+        },
+        "hourly_rate": hourly_rate,
+        "base_salary": base_salary,
+        "hours_based_salary": round(hourly_rate * total_hours, 2),
+        "prorated_salary": round(base_salary * (working_days / total_working_days), 2) if total_working_days > 0 else 0,
+        "suggested_basic": computed_salary,
+        "incentive": user.get('incentive', 0) or 0,
+        "advance_deductions": advance_deductions,
+        "commission": round(comm_total, 2),
+    }
+
 @api_router.post("/payroll")
 async def create_payroll(data: dict, current_user: dict = Depends(get_current_user)):
     if current_user['role'] not in ['admin','finance_manager','hr_manager']: raise HTTPException(status_code=403)
@@ -1110,6 +1181,7 @@ async def create_payroll(data: dict, current_user: dict = Depends(get_current_us
           "deductions": data.get("deductions",0), "advance_deductions": data.get("advance_deductions",0),
           "commission": data.get("commission",0),
           "working_days": data.get("working_days", 0), "total_working_days": data.get("total_working_days", 30),
+          "total_hours": data.get("total_hours", 0), "hourly_rate": data.get("hourly_rate", 0),
           "net_salary": data.get("basic_salary",0) + data.get("incentive",0) + data.get("bonus",0) + data.get("commission",0) - data.get("deductions",0) - data.get("advance_deductions",0),
           "status": "pending", "paid_at": None, "proof_path": "",
           "created_at": datetime.now(timezone.utc).isoformat()}
@@ -2606,12 +2678,34 @@ async def get_pillars(current_user: dict = Depends(get_current_user)):
 async def create_script(data: dict, current_user: dict = Depends(get_current_user)):
     if current_user['role'] not in ['admin', 'social_media_manager', 'content_strategist']:
         raise HTTPException(status_code=403)
+    content_type = data.get("content_type", "reel")  # reel | post | story | flyer | video | carousel | ad | blog
+    platform = data.get("platform", "instagram")
+    # Step enablement per content type — drives CD UI
+    step_map = {
+        "reel":     {"video": True,  "edit": True,  "design": False, "post": True},
+        "video":    {"video": True,  "edit": True,  "design": False, "post": True},
+        "story":    {"video": True,  "edit": False, "design": True,  "post": True},
+        "post":     {"video": False, "edit": False, "design": True,  "post": True},
+        "carousel": {"video": False, "edit": False, "design": True,  "post": True},
+        "flyer":    {"video": False, "edit": False, "design": True,  "post": True},
+        "ad":       {"video": True,  "edit": True,  "design": True,  "post": True},
+        "blog":     {"video": False, "edit": False, "design": False, "post": True},
+    }
+    steps = step_map.get(content_type, step_map["reel"])
     script = {"id": f"scr-{uuid.uuid4().hex[:8]}", "pillar_id": data.get("pillar_id",""),
               "title": data.get("title",""), "script_text": data.get("script_text",""),
+              "content_type": content_type, "platform": platform,
+              "steps": steps,
+              "deadline": data.get("deadline", ""),
               "priority": data.get("priority", "P2"), "status": "draft",
               "assigned_videographer": "", "assigned_editor": "", "assigned_designer": "",
-              "video_status": "pending", "edit_status": "pending", "design_status": "pending",
+              "video_status": "pending" if steps["video"] else "n/a",
+              "edit_status":  "pending" if steps["edit"]  else "n/a",
+              "design_status":"pending" if steps["design"]else "n/a",
               "post_status": "pending", "post_link": "",
+              "post_approval_status": "none",  # none | pending | approved | rejected
+              "post_submitted_by": "", "post_submitted_at": "",
+              "post_approved_by": "", "post_approved_at": "",
               "video_link": "", "edited_link": "", "design_link": "",
               "created_by": current_user['id'], "created_by_name": current_user.get('name',''),
               "created_at": datetime.now(timezone.utc).isoformat()}
@@ -2624,6 +2718,59 @@ async def update_script(sid: str, data: dict, current_user: dict = Depends(get_c
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.content_scripts.update_one({"id": sid}, {"$set": update})
     return {"message": "Script updated"}
+
+@api_router.post("/content/scripts/{sid}/submit-post")
+async def submit_post_for_approval(sid: str, data: dict, current_user: dict = Depends(get_current_user)):
+    """Content Developer submits a post link for SMM approval."""
+    if current_user['role'] not in ['content_developer', 'admin']:
+        raise HTTPException(status_code=403, detail="Content Developer only")
+    post_link = (data.get("post_link") or "").strip()
+    if not post_link:
+        raise HTTPException(status_code=400, detail="post_link required")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.content_scripts.update_one({"id": sid}, {"$set": {
+        "post_link": post_link,
+        "post_approval_status": "pending",
+        "post_submitted_by": current_user['id'],
+        "post_submitted_by_name": current_user.get('name', ''),
+        "post_submitted_at": now,
+        "post_notes": data.get("notes", ""),
+        "updated_at": now
+    }})
+    return {"message": "Submitted for SMM approval"}
+
+@api_router.post("/content/scripts/{sid}/approve-post")
+async def approve_or_reject_post(sid: str, data: dict, current_user: dict = Depends(get_current_user)):
+    """SMM approves or rejects a post submission. SMM can also post directly (action='direct_post')."""
+    if current_user['role'] not in ['social_media_manager', 'admin']:
+        raise HTTPException(status_code=403, detail="SMM only")
+    action = data.get("action", "approve")  # approve | reject | direct_post
+    now = datetime.now(timezone.utc).isoformat()
+    updates = {"updated_at": now}
+    if action == "approve":
+        updates["post_approval_status"] = "approved"
+        updates["post_status"] = "posted"
+        updates["status"] = "completed"
+        updates["post_approved_by"] = current_user['id']
+        updates["post_approved_by_name"] = current_user.get('name', '')
+        updates["post_approved_at"] = now
+    elif action == "reject":
+        updates["post_approval_status"] = "rejected"
+        updates["post_feedback"] = data.get("feedback", "")
+        updates["post_status"] = "pending"
+    elif action == "direct_post":
+        link = (data.get("post_link") or "").strip()
+        if not link:
+            raise HTTPException(status_code=400, detail="post_link required for direct_post")
+        updates["post_link"] = link
+        updates["post_status"] = "posted"
+        updates["status"] = "completed"
+        updates["post_approval_status"] = "approved"
+        updates["post_approved_by"] = current_user['id']
+        updates["post_approved_by_name"] = current_user.get('name', '')
+        updates["post_approved_at"] = now
+    await db.content_scripts.update_one({"id": sid}, {"$set": updates})
+    return {"message": f"Post {action}d"}
 
 @api_router.post("/content/scripts/{sid}/assign")
 async def assign_script(sid: str, data: dict, current_user: dict = Depends(get_current_user)):
@@ -2703,6 +2850,15 @@ async def update_influencer_outreach(eid: str, data: dict, current_user: dict = 
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.influencer_outreach.update_one({"id": eid}, {"$set": update})
     return {"message": "Outreach updated"}
+
+@api_router.delete("/influencer/outreach/{eid}")
+async def delete_influencer_outreach(eid: str, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['inhouse_telecaller', 'admin', 'social_media_manager']:
+        raise HTTPException(status_code=403)
+    r = await db.influencer_outreach.delete_one({"id": eid})
+    if r.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    return {"message": "Deleted"}
 
 # ==================== HIRING TRACKER (HR Support Telecaller) ====================
 @api_router.post("/hiring/candidates")

@@ -1,0 +1,26 @@
+{
+  "summary": "Iteration 17 — Verified the new HR attendance login_time editing, payroll-from-hours auto-suggest, SMM post-approval workflow (submit-post/approve-post/direct-post), content_type/step_map adaptation, and influencer/outreach PUT&DELETE. Backend: 17/17 pytest tests passed (test_iteration_17.py) — covering /payroll/suggest/{user_id} (HR/admin allow, telecaller 403, unknown user 404), POST /attendance with custom login_time create+update+persist, /content/scripts content_type matrix (flyer/reel/blog/ad each setting correct steps & video_status='n/a' when disabled), CD submit-post → SMM approve (post_status=posted, status=completed, post_approval_status=approved), reject (rejected + feedback persisted), SMM direct_post (link saved + posted), 400 on empty link, 403 for non-CD submit / non-SMM approve, /influencer/outreach PUT+DELETE persist, POST /payroll persists total_hours+hourly_rate and GET returns them. Frontend Playwright (Desktop 1920×1080) covered: HR login → Attendance tab → set-login-{uid} button reveals login-input-{uid} time picker → save round-trip OK; HR Payroll → Create Payroll → emp select auto-fills payroll-att-summary 3-col card (Total Hours / Hourly Rate / Working Days); SMM 'Posts to Approve (N)' tab present; New Script dialog renders script-content-type dropdown; CD dashboard renders adaptive step pills (Flyer card shows DESIGN+POST only — no Video/Edit), 'Submit for Approval' button visible on pending, '⚠ Revision needed' badge + 'SMM feedback: Wrong asset' callout visible on rejected script (confirms reject feedback flow end-to-end).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration_17.py", "/app/test_reports/pytest/iter17.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "/app/backend/server.py has TWO endpoints both routing to influencer_outreach collection: /api/influencers/{iid} (line 1536, 4174, 4180) and /api/influencer/outreach/{eid} (line 2847, 2854). Functional but a maintenance hazard — recommend deprecating the /api/influencers/{iid} aliases now that the SMM frontend was migrated to /api/influencer/outreach/{eid}.",
+    "POST /api/payroll computes net_salary using only basic_salary+incentive+bonus+commission−deductions−advances (line 1185). It does NOT use total_hours×hourly_rate, so if HR overrides total_hours but leaves basic_salary at the suggested value, both fields persist but are not cross-validated — the basic_salary the user submits is trusted as-is. Acceptable but worth a code comment.",
+    "/api/payroll/suggest hard-codes total_working_days=26 and standard_hours_per_day=8.5 (lines 1133-1134). Should be configurable per role or via an env var for future flexibility.",
+    "HRManagerDashboard.js (>1100 lines) and SocialMediaDashboard.js (>780 lines) still exceed the 700-line guideline — recommend splitting into sub-components in a future iteration.",
+    "On /content/scripts/{sid}/approve-post action='reject', post_status is reset to 'pending' (line 2760) — this overwrites any earlier 'posted' state. If a CD already posted then SMM rejects, the 'posted' state is lost. Behaviour seems intentional (forces re-submission) but undocumented."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration_17.py"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% on the 4 critical new flows tested"},
+  "test_credentials": "All from /app/memory/test_credentials.md + contentdev@celestaglow.com/cd123 (seeded in DB; not yet listed in test_credentials.md — recommend adding).",
+  "seed_data_creation": "Created several TEST_iter17_pillar / TEST_iter17_approval pillars + scripts via SMM APIs during pytest. Created TEST_iter17_inf influencer (already deleted by test). Created one TEST_attendance row for hr-001 on 2026-01-05 and one TEST_payroll row for hr-001 (Jan 2026). Volume is small and clearly TEST_-prefixed; safe to leave.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Auth API returns key 'token' (NOT 'access_token'). Login helper in test_iteration_17.py uses j.get('access_token') or j['token']. Reusable testids: HR — set-login-<uid>, login-input-<uid>, login-save-<uid>, payroll-att-summary, payroll-emp-select, create-payroll-btn, hr-tab-{attendance|payroll}; SMM — smm-tab-approvals, smm-tab-pillars, script-content-type, approve-post-<sid>, approval-<sid>; CD — page renders adaptive StepPills + 'Submit for Approval' / 'Resubmit Post' buttons (no specific testid yet — recommend adding cd-submit-<sid> & cd-resubmit-<sid> for cleaner future tests).",
+  "rca of the issue": "N/A — no bugs found. All 5 review-request feature areas (payroll/suggest, content_type/step_map, submit-post/approve-post, influencer/outreach PUT&DELETE, payroll create with hours+rate) and all 4 frontend flows (HR login_time picker, HR payroll auto-fill, SMM approvals tab + content_type dropdown, CD adaptive UI with submit/resubmit buttons) work as specified."
+}

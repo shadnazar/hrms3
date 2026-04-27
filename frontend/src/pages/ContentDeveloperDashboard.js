@@ -36,25 +36,39 @@ const STATUS_STYLE = (s) => {
   return "bg-amber-100 text-amber-800 border-amber-200";
 };
 
-function StepPill({ label, status, icon: Icon, link, onClick, active }) {
+function StepPill({ label, status, icon: Icon, link, onClick, active, disabled }) {
   const done = status === "uploaded" || status === "posted";
-  const cls = done
-    ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-    : status === "assigned"
-      ? "bg-amber-50 border-amber-300 text-amber-800"
-      : "bg-stone-50 border-stone-200 text-stone-600";
+  const na = status === "n/a" || disabled;
+  const cls = na
+    ? "bg-stone-100 border-stone-200 text-stone-400 opacity-60"
+    : done
+      ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+      : status === "assigned"
+        ? "bg-amber-50 border-amber-300 text-amber-800"
+        : "bg-stone-50 border-stone-200 text-stone-600";
   return (
-    <div className={`rounded-xl p-2.5 text-center border ${cls} transition-all ${onClick && !done ? "cursor-pointer hover:scale-[1.02]" : ""}`} onClick={onClick && !done ? onClick : undefined}>
+    <div className={`rounded-xl p-2.5 text-center border ${cls} transition-all ${onClick && !done && !na ? "cursor-pointer hover:scale-[1.02]" : ""}`} onClick={onClick && !done && !na ? onClick : undefined}>
       <div className="flex items-center justify-center gap-1 mb-1">
         <Icon className="w-3.5 h-3.5" />
         {done && <CheckCircle2 className="w-3 h-3" />}
       </div>
       <p className="text-[10px] font-medium uppercase tracking-wider">{label}</p>
-      <p className="text-[9px] opacity-80 capitalize">{status || "pending"}</p>
+      <p className="text-[9px] opacity-80 capitalize">{na ? "n/a" : (status || "pending")}</p>
       {link && <a href={link} target="_blank" rel="noreferrer" className="text-[9px] underline block mt-0.5">View</a>}
     </div>
   );
 }
+
+const CONTENT_TYPE_META = {
+  reel:     { label: "Reel",       icon: "🎬", steps: { video: true,  edit: true,  design: false, post: true } },
+  video:    { label: "Video",      icon: "📹", steps: { video: true,  edit: true,  design: false, post: true } },
+  story:    { label: "Story",      icon: "📸", steps: { video: true,  edit: false, design: true,  post: true } },
+  post:     { label: "Static Post",icon: "🖼", steps: { video: false, edit: false, design: true,  post: true } },
+  carousel: { label: "Carousel",   icon: "🎠", steps: { video: false, edit: false, design: true,  post: true } },
+  flyer:    { label: "Flyer",      icon: "📰", steps: { video: false, edit: false, design: true,  post: true } },
+  ad:       { label: "Ad",         icon: "💰", steps: { video: true,  edit: true,  design: true,  post: true } },
+  blog:     { label: "Blog",       icon: "✍",  steps: { video: false, edit: false, design: false, post: true } },
+};
 
 export default function ContentDeveloperDashboard() {
   const navigate = useNavigate();
@@ -105,16 +119,21 @@ export default function ContentDeveloperDashboard() {
 
   const handleUpload = async () => {
     if (!selectedTask || !uploadLink) return toast.error("Enter a link");
-    const updates = {};
-    if (uploadType === "video") { updates.video_link = uploadLink; updates.video_status = "uploaded"; }
-    else if (uploadType === "edit") { updates.edited_link = uploadLink; updates.edit_status = "uploaded"; }
-    else if (uploadType === "design") { updates.design_link = uploadLink; updates.design_status = "uploaded"; }
-    else if (uploadType === "post") { updates.post_link = uploadLink; updates.post_status = "posted"; updates.status = "completed"; }
     try {
-      await axios.put(`${API}/content/scripts/${selectedTask.id}`, updates);
-      toast.success("Updated!");
+      if (uploadType === "submit_post") {
+        await axios.post(`${API}/content/scripts/${selectedTask.id}/submit-post`, { post_link: uploadLink, notes: "" });
+        toast.success("Submitted to SMM for approval");
+      } else {
+        const updates = {};
+        if (uploadType === "video") { updates.video_link = uploadLink; updates.video_status = "uploaded"; }
+        else if (uploadType === "edit") { updates.edited_link = uploadLink; updates.edit_status = "uploaded"; }
+        else if (uploadType === "design") { updates.design_link = uploadLink; updates.design_status = "uploaded"; }
+        else if (uploadType === "post") { updates.post_link = uploadLink; updates.post_status = "posted"; updates.status = "completed"; }
+        await axios.put(`${API}/content/scripts/${selectedTask.id}`, updates);
+        toast.success("Updated!");
+      }
       setShowUpload(false); setUploadLink(""); fetchData();
-    } catch { toast.error("Failed"); }
+    } catch (e) { toast.error(e.response?.data?.detail || "Failed"); }
   };
 
   const submitAsn = async () => {
@@ -262,7 +281,8 @@ export default function ContentDeveloperDashboard() {
           {/* SCRIPTS (from old pipeline) */}
           <TabsContent value="scripts">
             <div className="bg-white rounded-2xl border border-[#E5E3DB] p-5">
-              <h3 className="font-heading text-lg font-medium text-[#2C3531] mb-3">Active Scripts — 4-Step Production Tracker</h3>
+              <h3 className="font-heading text-lg font-medium text-[#2C3531] mb-1">Active Scripts — Production Tracker</h3>
+              <p className="text-[11px] text-[#59615D] mb-3">Workflow steps adapt to content type. Posts need SMM approval before going live (unless SMM posts directly).</p>
               {pending.length === 0 ? (
                 <div className="text-center py-10 text-[#59615D]">
                   <Film className="w-10 h-10 mx-auto text-[#D4A373] mb-2" />
@@ -271,29 +291,41 @@ export default function ContentDeveloperDashboard() {
               ) : (
                 <div className="space-y-3">{pending.map(t => {
                   const pr = PRIORITY_META[t.priority] || PRIORITY_META.P2;
+                  const ct = t.content_type || "reel";
+                  const ctMeta = CONTENT_TYPE_META[ct] || CONTENT_TYPE_META.reel;
+                  const steps = t.steps || ctMeta.steps;
+                  const awaiting = t.post_approval_status === 'pending';
+                  const rejected = t.post_approval_status === 'rejected';
                   return (
-                    <div key={t.id} className="bg-white rounded-2xl border border-[#E5E3DB] p-4 hover:shadow-sm transition">
+                    <div key={t.id} className={`bg-white rounded-2xl border p-4 transition ${awaiting ? 'border-blue-300 bg-blue-50/40' : rejected ? 'border-rose-300 bg-rose-50/40' : 'border-[#E5E3DB] hover:shadow-sm'}`}>
                       <div className="flex justify-between items-start mb-3 gap-2">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-heading font-medium text-[#2C3531]">{t.title}</p>
                             <Badge className={`text-[9px] border ${pr.cls}`}>{pr.label}</Badge>
+                            <Badge variant="outline" className="text-[9px] capitalize bg-[#3B5249]/5">{ctMeta.icon} {ctMeta.label}</Badge>
+                            {t.platform && <Badge variant="outline" className="text-[9px] capitalize">{t.platform}</Badge>}
+                            {awaiting && <Badge className="text-[9px] bg-blue-100 text-blue-800 border-blue-200">✋ Awaiting SMM Approval</Badge>}
+                            {rejected && <Badge className="text-[9px] bg-rose-100 text-rose-800 border-rose-200">⚠ Revision needed</Badge>}
+                            {t.deadline && <Badge variant="outline" className="text-[9px]"><Clock3 className="w-2.5 h-2.5 mr-0.5" />{t.deadline}</Badge>}
                           </div>
                           {t.pillar_title && <p className="text-[10px] text-[#A66E4E]">{t.pillar_title}</p>}
-                          {t.script_text && <p className="text-xs text-[#59615D] mt-1 line-clamp-2">{t.script_text}</p>}
+                          {t.script_text && <p className="text-xs text-[#59615D] mt-1 line-clamp-3">{t.script_text}</p>}
+                          {rejected && t.post_feedback && <p className="text-[10px] text-rose-700 mt-1 bg-rose-50 border border-rose-200 rounded p-1.5">SMM feedback: "{t.post_feedback}"</p>}
                         </div>
                       </div>
-                      <div className="grid grid-cols-4 gap-2 mb-3">
-                        <StepPill label="Shoot" status={t.video_status} icon={Video} link={t.video_link} active />
-                        <StepPill label="Edit" status={t.edit_status} icon={Film} link={t.edited_link} active={t.video_status === 'uploaded'} />
-                        <StepPill label="Design" status={t.design_status} icon={Palette} link={t.design_link} active />
-                        <StepPill label="Post" status={t.post_status} icon={Check} link={t.post_link} active={t.edit_status === 'uploaded' || t.design_status === 'uploaded'} />
+                      <div className={`grid gap-2 mb-3`} style={{ gridTemplateColumns: `repeat(${[steps.video, steps.edit, steps.design, steps.post].filter(Boolean).length || 1}, minmax(0, 1fr))` }}>
+                        {steps.video  && <StepPill label="Shoot"  status={t.video_status}  icon={Video}  link={t.video_link} />}
+                        {steps.edit   && <StepPill label="Edit"   status={t.edit_status}   icon={Film}   link={t.edited_link} />}
+                        {steps.design && <StepPill label="Design" status={t.design_status} icon={Palette} link={t.design_link} />}
+                        {steps.post   && <StepPill label="Post"   status={t.post_status}   icon={Check}  link={t.post_link} />}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {t.video_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#3B5249] hover:bg-[#2F4338] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("video"); setUploadLink(""); setShowUpload(true); }}><Video className="w-3 h-3 mr-1" />Upload Raw</Button>}
-                        {t.video_status === 'uploaded' && t.edit_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#7D6E83] hover:bg-[#6A5D70] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("edit"); setUploadLink(""); setShowUpload(true); }}><Film className="w-3 h-3 mr-1" />Upload Edit</Button>}
-                        {t.design_status !== 'uploaded' && <Button size="sm" variant="outline" className="rounded-full text-[10px] h-7 border-[#A66E4E] text-[#A66E4E] hover:bg-[#A66E4E]/5" onClick={() => { setSelectedTask(t); setUploadType("design"); setUploadLink(""); setShowUpload(true); }}><Palette className="w-3 h-3 mr-1" />Upload Design</Button>}
-                        {(t.edit_status === 'uploaded' || t.design_status === 'uploaded') && t.post_status !== 'posted' && <Button size="sm" className="rounded-full text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("post"); setUploadLink(""); setShowUpload(true); }}><Check className="w-3 h-3 mr-1" />Mark Posted</Button>}
+                        {steps.video  && t.video_status !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#3B5249] hover:bg-[#2F4338] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("video"); setUploadLink(""); setShowUpload(true); }}><Video className="w-3 h-3 mr-1" />Upload Raw</Button>}
+                        {steps.edit   && t.edit_status   !== 'uploaded' && <Button size="sm" className="rounded-full text-[10px] bg-[#7D6E83] hover:bg-[#6A5D70] text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("edit"); setUploadLink(""); setShowUpload(true); }}><Film className="w-3 h-3 mr-1" />Upload Edit</Button>}
+                        {steps.design && t.design_status !== 'uploaded' && <Button size="sm" variant="outline" className="rounded-full text-[10px] h-7 border-[#A66E4E] text-[#A66E4E] hover:bg-[#A66E4E]/5" onClick={() => { setSelectedTask(t); setUploadType("design"); setUploadLink(""); setShowUpload(true); }}><Palette className="w-3 h-3 mr-1" />Upload Design</Button>}
+                        {steps.post && !awaiting && t.post_status !== 'posted' && <Button size="sm" className="rounded-full text-[10px] bg-blue-600 hover:bg-blue-700 text-white h-7" onClick={() => { setSelectedTask(t); setUploadType("submit_post"); setUploadLink(t.post_link || ""); setShowUpload(true); }}><Upload className="w-3 h-3 mr-1" />{rejected ? "Resubmit Post" : "Submit for Approval"}</Button>}
+                        {awaiting && <Badge className="bg-blue-100 text-blue-800 text-[10px]">Waiting for SMM…</Badge>}
                       </div>
                     </div>
                   );
@@ -404,21 +436,22 @@ export default function ContentDeveloperDashboard() {
       {/* UPLOAD DIALOG */}
       <Dialog open={showUpload} onOpenChange={setShowUpload}>
         <DialogContent className="rounded-2xl">
-          <DialogHeader><DialogTitle className="font-heading">Upload {uploadType === "video" ? "Raw Video" : uploadType === "edit" ? "Edited Video" : uploadType === "design" ? "Design" : "Post Link"}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="font-heading">{uploadType === "video" ? "Upload Raw Video" : uploadType === "edit" ? "Upload Edited Video" : uploadType === "design" ? "Upload Design" : uploadType === "submit_post" ? "Submit Post for SMM Approval" : "Upload Post Link"}</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div className="bg-[#FAF8F3] rounded-xl p-3 border border-[#EAE7DE]">
               <p className="text-[10px] text-[#59615D] uppercase tracking-wider mb-1">Script</p>
               <p className="text-sm font-medium text-[#2C3531]">{selectedTask?.title}</p>
             </div>
             <div>
-              <Label className="text-xs">{uploadType === "post" ? "Live Post URL" : "Google Drive / Public Link"}</Label>
+              <Label className="text-xs">{uploadType === "post" || uploadType === "submit_post" ? "Live Post URL" : "Google Drive / Public Link"}</Label>
               <div className="relative">
                 <LinkIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#59615D]" />
                 <Input value={uploadLink} onChange={e => setUploadLink(e.target.value)} placeholder="https://..." className="rounded-xl pl-9" />
               </div>
             </div>
+            {uploadType === "submit_post" && <p className="text-[10px] text-[#A66E4E] flex items-center gap-1 bg-amber-50 border border-amber-200 rounded p-2"><Sparkles className="w-3 h-3" />SMM will review and either approve (post goes LIVE) or request revision.</p>}
             <Button onClick={handleUpload} className="w-full rounded-full bg-[#3B5249] hover:bg-[#2F4338] text-white">
-              <Upload className="w-3.5 h-3.5 mr-1" />Upload
+              <Upload className="w-3.5 h-3.5 mr-1" />{uploadType === "submit_post" ? "Submit for Approval" : "Upload"}
             </Button>
           </div>
         </DialogContent>

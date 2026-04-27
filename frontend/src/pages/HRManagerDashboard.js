@@ -155,7 +155,7 @@ export default function HRManagerDashboard() {
   const handleCreatePayroll = async () => {
     if (!payrollForm.user_id) return toast.error("Select employee");
     try {
-      await axios.post(`${API}/payroll`, {...payrollForm, basic_salary: Number(payrollForm.basic_salary), incentive: Number(payrollForm.incentive), bonus: Number(payrollForm.bonus), deductions: Number(payrollForm.deductions), advance_deductions: Number(payrollForm.advance_deductions), commission: Number(payrollForm.commission), working_days: Number(payrollForm.working_days), total_working_days: Number(payrollForm.total_working_days)});
+      await axios.post(`${API}/payroll`, {...payrollForm, basic_salary: Number(payrollForm.basic_salary), incentive: Number(payrollForm.incentive), bonus: Number(payrollForm.bonus), deductions: Number(payrollForm.deductions), advance_deductions: Number(payrollForm.advance_deductions), commission: Number(payrollForm.commission), working_days: Number(payrollForm.working_days), total_working_days: Number(payrollForm.total_working_days), total_hours: Number(payrollForm.total_hours || 0), hourly_rate: Number(payrollForm.hourly_rate || 0)});
       toast.success("Payroll created!"); setShowCreatePayroll(false); fetchData();
     } catch (e) { toast.error(e.response?.data?.detail || "Failed"); }
   };
@@ -273,12 +273,45 @@ export default function HRManagerDashboard() {
     setEditingLogout(null); setLogoutTimeInput("");
   };
 
-  const selectEmpForPayroll = (v) => {
+  // Inline login-time editing state
+  const [editingLogin, setEditingLogin] = useState(null);
+  const [loginTimeInput, setLoginTimeInput] = useState("");
+  const updateLoginTime = async (row) => {
+    if (!loginTimeInput) return toast.error("Pick a login time");
+    await markAtt(row, row.status === 'unmarked' || row.status === 'absent' || row.status === 'leave' ? 'present' : row.status, { login_time: loginTimeInput });
+    setEditingLogin(null); setLoginTimeInput("");
+  };
+
+  const selectEmpForPayroll = async (v) => {
     const u = (allUsers.length>0?allUsers:employees).find(x=>x.id===v);
     if (!u) return;
+    // Auto-fill base values immediately
     const pendingAdv = advances.filter(a=>a.user_id===v && a.status==="active" && !a.deducted_in_payroll);
     const advTotal = pendingAdv.reduce((s,a)=>s+a.amount,0);
-    setPayrollForm(f=>({...f,user_id:v,user_name:u.name||"",user_role:u.role||"",basic_salary:u.salary||0,incentive:u.incentive||0,advance_deductions:advTotal}));
+    setPayrollForm(f=>({...f, user_id:v, user_name:u.name||"", user_role:u.role||"",
+      basic_salary: u.salary||0, incentive: u.incentive||0, advance_deductions: advTotal}));
+    // Fetch attendance-based suggestion for current payroll month/year
+    try {
+      const m = payrollForm.month || (new Date().getMonth()+1).toString();
+      const y = payrollForm.year || new Date().getFullYear().toString();
+      const { data } = await axios.get(`${API}/payroll/suggest/${v}`, { params: { month: m, year: y } });
+      setPayrollForm(f => ({
+        ...f,
+        user_id: v, user_name: data.user_name || u.name || "", user_role: data.user_role || u.role || "",
+        month: data.month, year: data.year,
+        basic_salary: data.suggested_basic || u.salary || 0,
+        incentive: data.incentive || u.incentive || 0,
+        commission: data.commission || 0,
+        advance_deductions: data.advance_deductions || advTotal,
+        working_days: data.attendance?.working_days || 0,
+        total_working_days: data.attendance?.total_working_days || 26,
+        total_hours: data.attendance?.total_hours || 0,
+        hourly_rate: data.hourly_rate || 0,
+      }));
+      toast.success(`Auto-filled from ${data.attendance?.total_hours || 0}h worked`);
+    } catch (e) {
+      // silent — keep base values
+    }
   };
 
   const logout = () => { localStorage.clear(); navigate("/login"); };
@@ -389,8 +422,8 @@ export default function HRManagerDashboard() {
             </div>
             {filteredPayroll.length === 0 ? <p className="text-center py-6 text-[#59615D] text-sm">No payroll records</p> :
             <><div className="bg-[#F9F8F6] rounded-xl p-3 mb-3 text-center"><p className="text-xs text-[#59615D]">Total Salary</p><p className="font-heading text-xl font-bold text-[#3B5249]">Rs.{filteredPayroll.reduce((s,p)=>s+(p.net_salary||0),0)}</p></div>
-            <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b bg-[#F9F8F6]">{["Employee","Role","Period","Days","Basic","Incentive","Bonus","Ded.","Adv.Ded","Comm.","Net","Status",""].map(h => <th key={h} className="text-left p-2 text-[9px] uppercase text-[#59615D] whitespace-nowrap">{h}</th>)}</tr></thead>
-            <tbody className="divide-y divide-[#E5E3DB]">{filteredPayroll.map(p => (<tr key={p.id}><td className="p-2 text-xs">{p.user_name}</td><td className="p-2"><Badge variant="outline" className="text-[8px] capitalize">{p.user_role?.replace(/_/g," ")}</Badge></td><td className="p-2 text-xs">{p.month}/{p.year}</td><td className="p-2 text-xs">{p.working_days||"-"}/{p.total_working_days||30}</td><td className="p-2 text-xs">Rs.{p.basic_salary}</td><td className="p-2 text-xs text-[#3B5249]">Rs.{p.incentive||0}</td><td className="p-2 text-xs text-[#6B8E6B]">+Rs.{p.bonus}</td><td className="p-2 text-xs text-[#B75D69]">-Rs.{p.deductions}</td><td className="p-2 text-xs text-[#B75D69]">-Rs.{p.advance_deductions||0}</td><td className="p-2 text-xs">Rs.{p.commission}</td><td className="p-2 text-xs font-semibold text-[#3B5249]">Rs.{p.net_salary}</td><td className="p-2"><Badge className={`text-[8px] ${p.status === "processed" ? "bg-green-100 text-green-800" : "bg-yellow-100 text-yellow-800"}`}>{p.status}</Badge></td><td className="p-2">{p.status === "pending" && <Button size="sm" className="rounded-full text-[10px] bg-[#6B8E6B] text-white h-6" onClick={() => processPayroll(p.id)}>Process</Button>}</td></tr>))}</tbody></table></div></>}
+            <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b bg-[#F9F8F6]">{["Employee","Role","Period","Days","Hours","Rate/h","Basic","Incentive","Bonus","Ded.","Adv.Ded","Comm.","Net","Status",""].map(h => <th key={h} className="text-left p-2 text-[9px] uppercase text-[#59615D] whitespace-nowrap">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-[#E5E3DB]">{filteredPayroll.map(p => (<tr key={p.id}><td className="p-2 text-xs">{p.user_name}</td><td className="p-2"><Badge variant="outline" className="text-[8px] capitalize">{p.user_role?.replace(/_/g," ")}</Badge></td><td className="p-2 text-xs">{p.month}/{p.year}</td><td className="p-2 text-xs">{p.working_days||"-"}/{p.total_working_days||30}</td><td className="p-2 text-xs text-[#3B5249] font-medium">{p.total_hours||0}h</td><td className="p-2 text-xs text-[#A66E4E]">Rs.{p.hourly_rate||0}</td><td className="p-2 text-xs">Rs.{p.basic_salary}</td><td className="p-2 text-xs text-[#3B5249]">Rs.{p.incentive||0}</td><td className="p-2 text-xs text-[#6B8E6B]">+Rs.{p.bonus}</td><td className="p-2 text-xs text-[#B75D69]">-Rs.{p.deductions}</td><td className="p-2 text-xs text-[#B75D69]">-Rs.{p.advance_deductions||0}</td><td className="p-2 text-xs">Rs.{p.commission}</td><td className="p-2 text-xs font-semibold text-[#3B5249]">Rs.{p.net_salary}</td><td className="p-2"><Badge className={`text-[8px] ${p.status === "processed" ? "bg-green-100 text-green-800" : "bg-yellow-100 text-yellow-800"}`}>{p.status}</Badge></td><td className="p-2">{p.status === "pending" && <Button size="sm" className="rounded-full text-[10px] bg-[#6B8E6B] text-white h-6" onClick={() => processPayroll(p.id)}>Process</Button>}</td></tr>))}</tbody></table></div></>}
           </div></TabsContent>
 
           {/* ADVANCES */}
@@ -472,10 +505,26 @@ export default function HRManagerDashboard() {
                         <Badge className="text-[9px] capitalize font-semibold border bg-white/60">{r.status.replace("_"," ")}</Badge>
                       </div>
                       <div className="grid grid-cols-3 gap-1 text-center mb-2">
-                        <div className="bg-white/60 rounded p-1"><p className="text-[8px] uppercase">In</p><p className="text-xs font-semibold">{r.login_time||"—"}</p></div>
-                        <div className="bg-white/60 rounded p-1"><p className="text-[8px] uppercase">Out</p><p className="text-xs font-semibold">{r.logout_time||"—"}</p></div>
-                        <div className="bg-white/60 rounded p-1"><p className="text-[8px] uppercase">Hours</p><p className="text-xs font-semibold">{r.hours_worked||0}h</p></div>
+                        <button
+                          type="button"
+                          onClick={() => { setEditingLogin(r.user_id); setLoginTimeInput(r.login_time || '09:30'); setEditingLogout(null); }}
+                          className="bg-white/60 rounded p-1 hover:bg-white transition cursor-pointer text-left"
+                          data-testid={`set-login-${r.user_id}`}
+                          title="Click to set login time"
+                        >
+                          <p className="text-[8px] uppercase flex items-center justify-center gap-0.5">In {!r.login_time && <span className="text-[#A66E4E]">✏</span>}</p>
+                          <p className="text-xs font-semibold">{r.login_time || "—"}</p>
+                        </button>
+                        <div className="bg-white/60 rounded p-1"><p className="text-[8px] uppercase">Out</p><p className="text-xs font-semibold">{r.logout_time || "—"}</p></div>
+                        <div className="bg-white/60 rounded p-1"><p className="text-[8px] uppercase">Hours</p><p className="text-xs font-semibold">{r.hours_worked || 0}h</p></div>
                       </div>
+                      {editingLogin === r.user_id && (
+                        <div className="mb-2 flex items-center gap-1 bg-white/90 rounded-lg p-1.5 border border-[#3B5249]/30">
+                          <Input type="time" value={loginTimeInput} onChange={e => setLoginTimeInput(e.target.value)} className="rounded h-6 text-[10px] w-24" data-testid={`login-input-${r.user_id}`} />
+                          <Button size="sm" className="rounded-full text-[9px] h-6 px-2 bg-[#3B5249] text-white" onClick={() => updateLoginTime(r)} data-testid={`login-save-${r.user_id}`}>Save</Button>
+                          <Button size="sm" variant="ghost" className="text-[9px] h-6 px-2" onClick={() => { setEditingLogin(null); setLoginTimeInput(""); }}>×</Button>
+                        </div>
+                      )}
                       <div className="flex flex-wrap gap-1">
                         <Button size="sm" className="rounded-full text-[9px] h-6 px-2 bg-green-600 hover:bg-green-700 text-white" onClick={()=>markAtt(r,'present',{login_time:'09:30'})} data-testid={`mark-present-${r.user_id}`}>Present</Button>
                         <Button size="sm" variant="outline" className="rounded-full text-[9px] h-6 px-2" onClick={()=>markAtt(r,'half_day',{login_time:'09:30'})} data-testid={`mark-half-${r.user_id}`}>Half</Button>
@@ -772,10 +821,18 @@ export default function HRManagerDashboard() {
       {/* CREATE PAYROLL DIALOG */}
       <Dialog open={showCreatePayroll} onOpenChange={setShowCreatePayroll}><DialogContent className="rounded-2xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle className="font-heading">Create Payroll</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <div><Label className="text-xs font-medium">Employee</Label><Select value={payrollForm.user_id} onValueChange={selectEmpForPayroll}><SelectTrigger className="rounded-xl"><SelectValue placeholder="Choose employee"/></SelectTrigger><SelectContent>{(allUsers.length>0?allUsers:employees).filter(u=>u.role!=="admin").map(u=><SelectItem key={u.id} value={u.id}>{u.name} ({u.role?.replace(/_/g," ")}) - Rs.{u.salary||0}/mo</SelectItem>)}</SelectContent></Select></div>
+          <div><Label className="text-xs font-medium">Employee</Label><Select value={payrollForm.user_id} onValueChange={selectEmpForPayroll}><SelectTrigger className="rounded-xl" data-testid="payroll-emp-select"><SelectValue placeholder="Choose employee"/></SelectTrigger><SelectContent>{(allUsers.length>0?allUsers:employees).filter(u=>u.role!=="admin").map(u=><SelectItem key={u.id} value={u.id}>{u.name} ({u.role?.replace(/_/g," ")}) - Rs.{u.salary||0}/mo</SelectItem>)}</SelectContent></Select><p className="text-[10px] text-[#A66E4E] mt-1">Selecting employee auto-fills hours, hourly rate & salary from attendance.</p></div>
           <div className="grid grid-cols-2 gap-2"><div><Label className="text-xs">Month</Label><Input value={payrollForm.month} onChange={e=>setPayrollForm(f=>({...f,month:e.target.value}))} placeholder="e.g. 4" className="rounded-xl"/></div><div><Label className="text-xs">Year</Label><Input value={payrollForm.year} onChange={e=>setPayrollForm(f=>({...f,year:e.target.value}))} className="rounded-xl"/></div></div>
+          {/* Attendance-based stats */}
+          {payrollForm.user_id && (
+            <div className="bg-[#FAF8F3] border border-[#EAE7DE] rounded-xl p-3 grid grid-cols-3 gap-2 text-center" data-testid="payroll-att-summary">
+              <div><p className="text-[9px] text-[#59615D] uppercase">Total Hours</p><p className="font-heading text-sm font-semibold text-[#3B5249]">{payrollForm.total_hours || 0}h</p></div>
+              <div><p className="text-[9px] text-[#59615D] uppercase">Hourly Rate</p><p className="font-heading text-sm font-semibold text-[#A66E4E]">Rs.{payrollForm.hourly_rate || 0}</p></div>
+              <div><p className="text-[9px] text-[#59615D] uppercase">Working Days</p><p className="font-heading text-sm font-semibold text-[#6B8E6B]">{payrollForm.working_days || 0}/{payrollForm.total_working_days || 26}</p></div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2"><div><Label className="text-xs">Working Days</Label><Input type="number" value={payrollForm.working_days} onChange={e=>setPayrollForm(f=>({...f,working_days:e.target.value}))} className="rounded-xl"/></div><div><Label className="text-xs">Total Days</Label><Input type="number" value={payrollForm.total_working_days} onChange={e=>setPayrollForm(f=>({...f,total_working_days:e.target.value}))} className="rounded-xl"/></div></div>
-          <div><Label className="text-xs">Basic Salary</Label><Input type="number" value={payrollForm.basic_salary} onChange={e=>setPayrollForm(f=>({...f,basic_salary:e.target.value}))} className="rounded-xl"/></div>
+          <div><Label className="text-xs">Basic Salary <span className="text-[#A66E4E]">(from {payrollForm.total_hours || 0}h × Rs.{payrollForm.hourly_rate || 0}/h)</span></Label><Input type="number" value={payrollForm.basic_salary} onChange={e=>setPayrollForm(f=>({...f,basic_salary:e.target.value}))} className="rounded-xl"/></div>
           <div><Label className="text-xs">Incentive</Label><Input type="number" value={payrollForm.incentive} onChange={e=>setPayrollForm(f=>({...f,incentive:e.target.value}))} className="rounded-xl"/></div>
           <div><Label className="text-xs">Bonus</Label><Input type="number" value={payrollForm.bonus} onChange={e=>setPayrollForm(f=>({...f,bonus:e.target.value}))} className="rounded-xl"/></div>
           <div><Label className="text-xs">Deductions</Label><Input type="number" value={payrollForm.deductions} onChange={e=>setPayrollForm(f=>({...f,deductions:e.target.value}))} className="rounded-xl"/></div>
