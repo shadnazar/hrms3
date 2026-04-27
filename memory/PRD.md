@@ -204,3 +204,23 @@ React 18 + FastAPI + MongoDB + Emergent Object Storage + Gemini AI + SMTP
 ## Skipped (per user instruction)
 - server.py refactor
 - WhatsApp OpenClaw integration
+
+## Iteration 16 (Apr 2026) — SMM/CD UI Rebuild + Task Sheet Wiring Fix
+
+### What was shipped
+- **SocialMediaDashboard.js** fully redesigned: hero gradient banner, 5 stat cards, 7 tabs (Content Pillars, Production, Calendar, Assignments, Influencer, Tasks, My Sheet) with platform pills, status-colored badges, stronger CTA hierarchy.
+- **ContentDeveloperDashboard.js** fully redesigned: warm amber hero, 6 tabs (Inbox, Scripts, Completed, Shoots, Team Tasks, My Sheet), 4-step production tracker with clickable step pills, urgent/overdue banners, portfolio grid for completed work.
+- **HRManagerDashboard.js**: added the missing `<TabsContent value="efficiency"><EmployeeEfficiency/></TabsContent>` and `<TabsContent value="mysheet"><DailyTaskSheet titleSuffix="HR Manager"/></TabsContent>` — Efficiency tab now renders EmployeeEfficiency showing per-employee progress bars across completed/pending tasks.
+- **6 dashboards** fixed (Sales Manager, District Manager, Assistant Manager, Inventory, Digital Marketing, In-House Telecaller): they imported `DailyTaskSheet` but never rendered it inside a matching `<TabsContent value="mysheet">` — blocks added before closing `</Tabs>`.
+
+### Coverage (Daily Task Sheet)
+All 10 requested roles now have a functional **"My Sheet"** tab powered by `DailyTaskSheet`:
+1. Social Media Manager  2. HR Manager  3. Content Developer  4. Finance Manager  5. Assistant District Manager  6. Inventory Manager  7. Digital Marketing Manager  8. In-House Telecaller  9. District Manager  10. Sales Manager
+
+### HR Visibility
+HR Manager → "Efficiency" tab uses `EmployeeEfficiency` (backend `/api/employee-tasks/efficiency`): expandable per-employee cards with % progress bars, counts (completed/in-progress/pending), full time-stamped task history; date & role filters.
+
+### Test Results
+- Iteration 15: backend 20/20, frontend 65% (6 blank My Sheet panels flagged).
+- Iteration 16 (retest): frontend 100% — 10/10 dashboards render My Sheet + one end-to-end POST /api/employee-tasks cycle verified.
+
