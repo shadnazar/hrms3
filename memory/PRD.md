@@ -224,3 +224,29 @@ HR Manager → "Efficiency" tab uses `EmployeeEfficiency` (backend `/api/employe
 - Iteration 15: backend 20/20, frontend 65% (6 blank My Sheet panels flagged).
 - Iteration 16 (retest): frontend 100% — 10/10 dashboards render My Sheet + one end-to-end POST /api/employee-tasks cycle verified.
 
+
+## Iteration 17 (Apr 2026) — Attendance→Payroll Integration + SMM/CD Posting Workflow
+
+### Backend (`/app/backend/server.py`)
+- **`GET /api/payroll/suggest/{user_id}`** (new) — auto-computes total_hours, hourly_rate (= salary / (26 × 8.5)), suggested_basic, working_days, pending advance & commission totals from attendance for the given month/year. HR/Finance/admin only.
+- **POST /api/payroll** now accepts `total_hours` + `hourly_rate` and persists them.
+- **Content scripts `content_type`** (new field: reel/video/story/post/carousel/flyer/ad/blog) — auto-fills a `steps` map and sets `video_status='n/a'` where a step isn't needed. CD UI adapts.
+- **`POST /api/content/scripts/{sid}/submit-post`** (CD only) — submits post URL for SMM approval, sets `post_approval_status='pending'`.
+- **`POST /api/content/scripts/{sid}/approve-post`** (SMM only) — action `approve` → LIVE; `reject` + feedback → back to CD; `direct_post` + link → SMM posts directly, bypassing CD.
+- **DELETE `/api/influencer/outreach/{eid}`** (new) — fixes SMM influencer deletion (was hitting wrong `/api/influencers/{id}` collection).
+
+### Frontend
+- **HR Attendance**: clicking an employee's "In" chip now shows an inline `<Input type="time">` picker + Save — HR can enter actual login times per employee. `updateLoginTime()` persists via POST `/api/attendance`.
+- **HR Payroll**: "Create Payroll" → selecting employee triggers `/api/payroll/suggest/{user_id}` and auto-fills total_hours, hourly_rate, working_days, basic_salary, commission, advance_deductions. New 3-column "Attendance summary" card in dialog. Payroll list now shows **Hours** & **Rate/h** columns.
+- **SMM Dashboard**: new "Posts to Approve (N)" tab with inline Approve / Request Revision / direct-Post buttons. New Script dialog now has `content_type` (🎬 Reel / 🖼 Post / 📰 Flyer / 💰 Ad …) + Platform + Deadline fields and a live preview of which production steps will apply. Influencer CRUD now hits correct `/api/influencer/outreach/{eid}` endpoints.
+- **Content Developer Dashboard**: `StepPill` grid adapts per content_type — Flyer shows **Design → Post** only; Reel shows **Shoot → Edit → Post**; Ad shows **Shoot → Edit → Design → Post**. "Mark Posted" replaced by "Submit for Approval" (or "Resubmit Post" after rejection). Badges `✋ Awaiting SMM Approval` and `⚠ Revision needed` + inline feedback callout.
+
+### Tests
+- **Backend (pytest test_iteration_17.py)**: 17/17 passed — payroll/suggest permissions, attendance login_time persistence, content_type matrix, submit→approve/reject/direct_post flow, influencer CRUD.
+- **Frontend (Playwright)**: HR login_time picker, payroll auto-fill summary, SMM approvals tab, CD adaptive step pills + resubmission flow — all verified.
+
+### Review notes (minor, not blocking)
+- `/api/payroll/suggest` hard-codes total_working_days=26 and standard_hours_per_day=8.5 — move to env var for flexibility.
+- Redundant `/api/influencers/{id}` aliases still exist (backward-compat); safe to remove next iteration.
+- `HRManagerDashboard.js` (>1100 lines) and `SocialMediaDashboard.js` (>780 lines) merit splitting into sub-components.
+
